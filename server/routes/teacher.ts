@@ -63,7 +63,7 @@ router.get('/dashboard', (req, res) => {
   const feeSummaries = getTeacherStudentFeeSummaries(teacherId);
   const totalFeesCollected = feeSummaries.reduce((acc, s) => acc + s.totalPaid, 0);
   const pendingFees = feeSummaries.reduce((acc, s) => acc + s.pendingAmount, 0);
-  const overdueStudentsCount = feeSummaries.filter((s) => s.consecutiveUnpaidMonths > 2).length;
+  const overdueStudentsCount = feeSummaries.filter((s) => s.consecutiveUnpaidMonths >= 1 && s.pendingAmount > 0).length;
 
   const recentActivities = db
     .prepare(

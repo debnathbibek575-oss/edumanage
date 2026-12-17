@@ -69,7 +69,12 @@ Configure these under **Environment** in your Render Web Service:
 | `SEED_DEMO_DATA` | No | `false` | Prevents seeding demo accounts into production databases. |
 | `WHATSAPP_API_VERSION` | No | `v21.0` | Meta Graph API version for WhatsApp Cloud API. |
 | `WHATSAPP_PHONE_NUMBER_ID` | No | *(Your Meta Phone Number ID)* | Meta WhatsApp Business Phone Number ID. |
+| `WHATSAPP_BUSINESS_ACCOUNT_ID` | No | *(Your Meta WABA ID)* | Optional Meta WhatsApp Business Account ID. |
 | `WHATSAPP_ACCESS_TOKEN` | No | *(Your Meta System Access Token)* | Permanent/System User Token for WhatsApp Cloud API. |
+| `WHATSAPP_TEMPLATE_NAME` | No | `fee_payment_reminder` | Meta-approved template name for business-initiated fee reminders. |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | No | `en` | Meta template language code (e.g., `en`, `en_US`). |
+| `WHATSAPP_SAFE_TEST_MODE` | No | `false` | Set `true` to prevent live sends to non-allowlisted guardians during testing. |
+| `WHATSAPP_TEST_ALLOWLIST` | No | *(Comma-separated E.164 numbers)* | Allowed test recipient numbers when `WHATSAPP_SAFE_TEST_MODE=true`. |
 
 > **Security Note**: Never commit `.env` files, `SESSION_SECRET`, or WhatsApp tokens to GitHub. In production (`NODE_ENV=production`), public demo login hints and pre-filled demo passwords are disabled—teachers create their own secure accounts via **Teacher Portal → New Teacher Account**.
 
@@ -77,13 +82,19 @@ Configure these under **Environment** in your Render Web Service:
 
 ## 6. Configuring WhatsApp Business Platform API
 
-EduManage automatically checks for students with **more than 2 consecutive unpaid months** and sends fee reminders to guardians who have **WhatsApp opt-in consent enabled**, with built-in **duplicate reminder prevention** and **retry support** for failed deliveries.
+EduManage automatically checks for students with **more than 2 consecutive unpaid months** and sends Meta-approved template reminders to guardians who have **WhatsApp opt-in consent enabled** and valid international E.164 phone numbers (`+<country><number>`), with **duplicate reminder prevention**, **Safe Test Mode**, and **retry support** for failed deliveries.
 
 To enable live Meta WhatsApp delivery:
 1. Create a Meta Business App at [developers.facebook.com](https://developers.facebook.com) and add the **WhatsApp** product.
-2. Copy your **Phone Number ID** and generate a permanent **System User Access Token** with `whatsapp_business_messaging` permission.
-3. Add `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_ACCESS_TOKEN` in Render's **Environment** tab (or configure them per teacher inside **Fees & WhatsApp → API Settings**).
-4. If no credentials are configured, EduManage safely operates in **Sandbox Simulation Mode** and logs simulated reminders without external API calls.
+2. Create and get approval for a **Utility** WhatsApp Message Template (default name: `fee_payment_reminder`, language: `en`) with 4 body parameters:
+   - `{{1}}`: Student Name & ID
+   - `{{2}}`: Pending Fee Amount
+   - `{{3}}`: Consecutive Pending Months
+   - `{{4}}`: Teacher & Coaching Institute Name
+3. Copy your **Phone Number ID** and generate a permanent **System User Access Token** with `whatsapp_business_messaging` permission.
+4. Add `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_ACCESS_TOKEN` in Render's **Environment** tab (or configure them per teacher inside **Fees & WhatsApp → API Settings**).
+5. To verify live Meta template delivery safely without messaging real guardians, enable **Safe Test Mode** (`WHATSAPP_SAFE_TEST_MODE=true`) and set `WHATSAPP_TEST_ALLOWLIST` to your own Meta-verified test number.
+6. If no credentials are configured, EduManage safely operates in **Sandbox Simulation Mode** and logs simulated reminders without external API calls.
 
 ---
 

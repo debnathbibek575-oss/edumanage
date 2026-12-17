@@ -12,7 +12,12 @@ import {
   recordStudentPayment,
   syncOverdueStatuses,
 } from '../services/fees.ts';
-import { retryWhatsAppLog, runAutomaticWhatsAppCheck } from '../services/whatsapp.ts';
+import {
+  getTeacherWhatsAppPublicSettings,
+  retryWhatsAppLog,
+  runAutomaticWhatsAppCheck,
+  validateInternationalPhone,
+} from '../services/whatsapp.ts';
 import {
   generateAnalyticsExcelBuffer,
   generateAnalyticsPdfBuffer,
@@ -41,7 +46,7 @@ router.get('/fees/summary', (req, res) => {
     totalPending: summaries.reduce((a, b) => a + b.pendingAmount, 0),
     totalOverdue: summaries.reduce((a, b) => a + b.overdueAmount, 0),
     overdueStudentsCount: summaries.filter((s) => s.currentStatus === 'Overdue').length,
-    eligibleWhatsappCount: summaries.filter((s) => s.consecutiveUnpaidMonths > 2).length,
+    eligibleWhatsappCount: summaries.filter((s) => s.consecutiveUnpaidMonths >= 1 && s.pendingAmount > 0).length,
   };
 
   res.json({ summaries, totals });
@@ -234,44 +239,31 @@ router.get('/fees/collections', (req, res) => {
 // ==========================================
 router.get('/whatsapp/settings', (req, res) => {
   const teacherId = req.user!.teacherId;
-  const db = getDb();
-  const settings = db
-    .prepare('SELECT enabled, phone_number_id, business_account_id, template_name, auto_check_enabled, access_token FROM whatsapp_settings WHERE teacher_id = ?')
-    .get(teacherId) as
-    | {
-        enabled: number;
-        phone_number_id: string;
-        business_account_id: string;
-        template_name: string;
-        auto_check_enabled: number;
-        access_token: string;
-      }
-    | undefined;
-
   res.json({
-    settings: {
-      enabled: settings ? settings.enabled === 1 : true,
-      phoneNumberId: settings?.phone_number_id || '',
-      businessAccountId: settings?.business_account_id || '',
-      templateName: settings?.template_name || 'fee_payment_reminder',
-      autoCheckEnabled: settings ? settings.auto_check_enabled === 1 : true,
-      hasAccessToken: Boolean(settings?.access_token || process.env.WHATSAPP_ACCESS_TOKEN),
-      providerMode:
-        (settings?.phone_number_id && settings?.access_token) ||
-        (process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
-          ? 'meta_cloud_api'
-          : 'sandbox_simulation',
-    },
+    settings: getTeacherWhatsAppPublicSettings(teacherId),
   });
 });
 
 router.put('/whatsapp/settings', (req, res) => {
   const schema = z.object({
-    enabled: z.boolean(),
-    phoneNumberId: z.string().trim().optional().default(''),
-    businessAccountId: z.string().trim().optional().default(''),
+    enabled: z.boolean().default(true),
+    phoneNumberId: z.string().trim().optional(),
+    businessAccountId: z.string().trim().optional(),
     accessToken: z.string().trim().optional(),
-    templateName: z.string().trim().optional().default('fee_payment_reminder'),
+    templateName: z
+      .string()
+      .trim()
+      .min(1, 'Template name is required')
+      .regex(/^[a-z0-9_]+$/, 'Meta template name must use lowercase letters, numbers, and underscores only')
+      .default('fee_payment_reminder'),
+    templateLanguage: z
+      .string()
+      .trim()
+      .min(2, 'Template language code is required (e.g. en or en_US)')
+      .regex(/^[a-z]{2}(_[A-Z]{2})?$/, 'Language code must match Meta format (e.g. en, en_US, hi)')
+      .default('en'),
+    safeTestMode: z.boolean().default(false),
+    testAllowlistPhones: z.string().trim().optional().default(''),
     autoCheckEnabled: z.boolean().default(true),
   });
   const parsed = schema.safeParse(req.body);
@@ -280,25 +272,72 @@ router.put('/whatsapp/settings', (req, res) => {
     return;
   }
 
+  const d = parsed.data;
+  if (d.testAllowlistPhones) {
+    const entries = d.testAllowlistPhones
+      .split(/[,;\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    for (const phone of entries) {
+      const check = validateInternationalPhone(phone);
+      if (!check.valid) {
+        res.status(400).json({ error: `Test allowlist error: ${check.error}` });
+        return;
+      }
+    }
+  }
+
   const teacherId = req.user!.teacherId;
   const db = getDb();
-  const d = parsed.data;
-  const existing = db.prepare('SELECT access_token FROM whatsapp_settings WHERE teacher_id = ?').get(teacherId) as
-    | { access_token: string }
+  const existing = db
+    .prepare('SELECT phone_number_id, business_account_id, access_token FROM whatsapp_settings WHERE teacher_id = ?')
+    .get(teacherId) as
+    | { phone_number_id: string; business_account_id: string; access_token: string }
     | undefined;
 
-  const finalToken = d.accessToken !== undefined && d.accessToken !== '' ? d.accessToken : existing?.access_token || '';
+  const finalPhoneNumberId =
+    d.phoneNumberId !== undefined && d.phoneNumberId !== '' && !d.phoneNumberId.startsWith('***')
+      ? d.phoneNumberId
+      : existing?.phone_number_id || '';
+  const finalBusinessId =
+    d.businessAccountId !== undefined && d.businessAccountId !== '' && !d.businessAccountId.startsWith('***')
+      ? d.businessAccountId
+      : existing?.business_account_id || '';
+  const finalToken =
+    d.accessToken !== undefined && d.accessToken !== '' ? d.accessToken : existing?.access_token || '';
 
   db.prepare(
-    `INSERT INTO whatsapp_settings (teacher_id, enabled, phone_number_id, business_account_id, access_token, template_name, auto_check_enabled, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `INSERT INTO whatsapp_settings (
+       teacher_id, enabled, phone_number_id, business_account_id, access_token,
+       template_name, template_language, safe_test_mode, test_allowlist_phones, auto_check_enabled, updated_at
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
      ON CONFLICT(teacher_id)
-     DO UPDATE SET enabled = excluded.enabled, phone_number_id = excluded.phone_number_id,
-       business_account_id = excluded.business_account_id, access_token = excluded.access_token,
-       template_name = excluded.template_name, auto_check_enabled = excluded.auto_check_enabled, updated_at = datetime('now')`
-  ).run(teacherId, d.enabled ? 1 : 0, d.phoneNumberId, d.businessAccountId, finalToken, d.templateName, d.autoCheckEnabled ? 1 : 0);
+     DO UPDATE SET
+       enabled = excluded.enabled,
+       phone_number_id = excluded.phone_number_id,
+       business_account_id = excluded.business_account_id,
+       access_token = excluded.access_token,
+       template_name = excluded.template_name,
+       template_language = excluded.template_language,
+       safe_test_mode = excluded.safe_test_mode,
+       test_allowlist_phones = excluded.test_allowlist_phones,
+       auto_check_enabled = excluded.auto_check_enabled,
+       updated_at = datetime('now')`
+  ).run(
+    teacherId,
+    d.enabled ? 1 : 0,
+    finalPhoneNumberId,
+    finalBusinessId,
+    finalToken,
+    d.templateName,
+    d.templateLanguage,
+    d.safeTestMode ? 1 : 0,
+    d.testAllowlistPhones,
+    d.autoCheckEnabled ? 1 : 0
+  );
 
-  res.json({ ok: true });
+  res.json({ ok: true, settings: getTeacherWhatsAppPublicSettings(teacherId) });
 });
 
 router.get('/whatsapp/logs', (req, res) => {

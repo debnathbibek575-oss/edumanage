@@ -225,9 +225,14 @@ function initSchema(db: DatabaseSync): void {
       pending_months INTEGER NOT NULL,
       reminder_cycle_key TEXT NOT NULL,
       message_text TEXT NOT NULL,
+      template_name TEXT NOT NULL DEFAULT 'fee_payment_reminder',
+      template_language TEXT NOT NULL DEFAULT 'en',
       provider_mode TEXT NOT NULL CHECK (provider_mode IN ('meta_cloud_api', 'sandbox_simulation')),
       status TEXT NOT NULL CHECK (status IN ('sent', 'simulated', 'failed', 'skipped_no_consent', 'skipped_duplicate')),
       provider_message_id TEXT DEFAULT '',
+      http_status INTEGER DEFAULT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 1,
+      last_attempt_at TEXT NOT NULL DEFAULT (datetime('now')),
       error_message TEXT DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -239,6 +244,9 @@ function initSchema(db: DatabaseSync): void {
       business_account_id TEXT DEFAULT '',
       access_token TEXT DEFAULT '',
       template_name TEXT DEFAULT 'fee_payment_reminder',
+      template_language TEXT NOT NULL DEFAULT 'en',
+      safe_test_mode INTEGER NOT NULL DEFAULT 0,
+      test_allowlist_phones TEXT NOT NULL DEFAULT '',
       auto_check_enabled INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -269,6 +277,23 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_fee_dues_student ON fee_dues(student_id);
     CREATE INDEX IF NOT EXISTS idx_notices_teacher ON notices(teacher_id);
   `);
+
+  // Safe non-destructive migrations for existing databases
+  ensureColumn(db, 'whatsapp_settings', 'template_language', "TEXT NOT NULL DEFAULT 'en'");
+  ensureColumn(db, 'whatsapp_settings', 'safe_test_mode', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'whatsapp_settings', 'test_allowlist_phones', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'whatsapp_logs', 'template_name', "TEXT NOT NULL DEFAULT 'fee_payment_reminder'");
+  ensureColumn(db, 'whatsapp_logs', 'template_language', "TEXT NOT NULL DEFAULT 'en'");
+  ensureColumn(db, 'whatsapp_logs', 'http_status', 'INTEGER DEFAULT NULL');
+  ensureColumn(db, 'whatsapp_logs', 'attempt_count', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn(db, 'whatsapp_logs', 'last_attempt_at', "TEXT NOT NULL DEFAULT ''");
+}
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
 }
 
 function formatDateOffset(daysOffset: number): string {

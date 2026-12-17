@@ -39,10 +39,18 @@ export const FeesPage: React.FC = () => {
   const [waSettings, setWaSettings] = useState<any>({
     enabled: true,
     phoneNumberId: '',
+    phoneNumberIdInput: '',
     businessAccountId: '',
+    businessAccountIdInput: '',
     accessToken: '',
     templateName: 'fee_payment_reminder',
+    templateLanguage: 'en',
+    safeTestMode: false,
+    testAllowlistPhones: '',
     autoCheckEnabled: true,
+    hasAccessToken: false,
+    hasPhoneNumberId: false,
+    credentialsSource: 'none',
     providerMode: 'sandbox_simulation',
   });
 
@@ -86,7 +94,13 @@ export const FeesPage: React.FC = () => {
       setBatches(bRes.batches);
       setCollections(cRes);
       setWaLogs(wLogsRes.logs);
-      setWaSettings((prev: any) => ({ ...prev, ...wSetRes.settings, accessToken: '' }));
+      setWaSettings((prev: any) => ({
+        ...prev,
+        ...wSetRes.settings,
+        phoneNumberIdInput: '',
+        businessAccountIdInput: '',
+        accessToken: '',
+      }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load fees data');
     } finally {
@@ -176,7 +190,7 @@ export const FeesPage: React.FC = () => {
       });
       const r = res.result;
       setSuccess(
-        `WhatsApp Check Complete: ${r.eligibleOverdueCount} student(s) >2m unpaid | Sent: ${r.sentCount}, Simulated: ${r.simulatedCount}, Skipped Duplicate: ${r.skippedDuplicateCount}, No Consent: ${r.skippedNoConsentCount}, Failed: ${r.failedCount}.`
+        `WhatsApp Check Complete: ${r.eligibleOverdueCount} student(s) with >=1 unpaid month | Sent: ${r.sentCount}, Simulated: ${r.simulatedCount}, Skipped Duplicate: ${r.skippedDuplicateCount}, No Consent: ${r.skippedNoConsentCount}, Failed: ${r.failedCount}.`
       );
       await loadAll();
     } catch (err) {
@@ -198,15 +212,19 @@ export const FeesPage: React.FC = () => {
 
   const handleSaveWaSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     try {
       await apiFetch('/api/teacher/whatsapp/settings', {
         method: 'PUT',
         body: JSON.stringify({
           enabled: waSettings.enabled,
-          phoneNumberId: waSettings.phoneNumberId,
-          businessAccountId: waSettings.businessAccountId,
+          phoneNumberId: waSettings.phoneNumberIdInput || undefined,
+          businessAccountId: waSettings.businessAccountIdInput || undefined,
           accessToken: waSettings.accessToken || undefined,
           templateName: waSettings.templateName,
+          templateLanguage: waSettings.templateLanguage,
+          safeTestMode: Boolean(waSettings.safeTestMode),
+          testAllowlistPhones: waSettings.testAllowlistPhones || '',
           autoCheckEnabled: waSettings.autoCheckEnabled,
         }),
       });
@@ -228,7 +246,7 @@ export const FeesPage: React.FC = () => {
             Fees Management & WhatsApp Alerts
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Manage course & monthly fees, record partial payments, and trigger automatic WhatsApp guardian reminders (&gt;2 unpaid months).
+            Manage course &amp; monthly fees, record partial payments, and trigger automatic WhatsApp guardian reminders (1+ unpaid month).
           </p>
         </div>
 
@@ -269,7 +287,7 @@ export const FeesPage: React.FC = () => {
           gradient="from-rose-500 to-pink-600"
         />
         <StatCard
-          title=">2 Months Unpaid"
+          title="1+ Month Unpaid"
           value={totals.eligibleWhatsappCount || 0}
           subtitle="Eligible for WhatsApp alert"
           icon={<MessageSquareMore className="w-5 h-5" />}
@@ -394,7 +412,7 @@ export const FeesPage: React.FC = () => {
                         {formatCurrency(s.pendingAmount)}
                       </td>
                       <td className="py-3 px-4">
-                        <Badge variant={s.consecutiveUnpaidMonths > 2 ? 'red' : s.consecutiveUnpaidMonths > 0 ? 'amber' : 'green'}>
+                        <Badge variant={s.consecutiveUnpaidMonths >= 1 ? 'red' : 'green'}>
                           {s.consecutiveUnpaidMonths} month(s)
                         </Badge>
                       </td>
@@ -430,9 +448,13 @@ export const FeesPage: React.FC = () => {
                 <Badge variant={waSettings.providerMode === 'meta_cloud_api' ? 'green' : 'purple'}>
                   {waSettings.providerMode === 'meta_cloud_api' ? 'Live Meta Cloud API' : 'Sandbox Simulation Mode'}
                 </Badge>
+                {waSettings.safeTestMode && <Badge variant="amber">Safe Test Mode Active</Badge>}
+                <Badge variant="blue">
+                  Template: {waSettings.templateName} ({waSettings.templateLanguage})
+                </Badge>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                Automatically sends reminders to guardians with opt-in consent when fees remain unpaid for &gt;2 consecutive months, with duplicate prevention.
+                Sends Meta-approved template reminders to consented guardians with international phone validation when fees remain unpaid for 1 or more consecutive months.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 shrink-0">
@@ -487,7 +509,10 @@ export const FeesPage: React.FC = () => {
                   </p>
                   {log.error_message && <p className="text-rose-600">{log.error_message}</p>}
                   <div className="flex items-center justify-between gap-2 pt-1 text-slate-400">
-                    <span>{log.created_at}</span>
+                    <span>
+                      {log.created_at} • Attempts: {log.attempt_count || 1}
+                      {log.http_status ? ` • HTTP ${log.http_status}` : ''}
+                    </span>
                     {log.status === 'failed' && (
                       <button
                         type="button"
@@ -557,7 +582,11 @@ export const FeesPage: React.FC = () => {
                             >
                               {log.status}
                             </Badge>
-                            <div className="text-[10px] text-slate-400">{log.provider_mode}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {log.provider_mode}
+                              {log.http_status ? ` • HTTP ${log.http_status}` : ''}
+                              {log.attempt_count > 1 ? ` • ${log.attempt_count} attempts` : ''}
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-500">{log.created_at}</td>
@@ -748,39 +777,102 @@ export const FeesPage: React.FC = () => {
         open={waModalOpen}
         onClose={() => setWaModalOpen(false)}
         title="WhatsApp Business Platform API Settings"
-        subtitle="Connect your official Meta Cloud API credentials or run in sandbox simulation mode"
+        subtitle="Configure Meta Cloud API credentials, approved message template, and Safe Test Mode"
+        maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveWaSettings} className="space-y-4">
-          <div>
-            <label className={labelClass}>WhatsApp Phone Number ID (Meta Cloud API)</label>
-            <input
-              type="text"
-              placeholder="e.g. 104238492012345"
-              value={waSettings.phoneNumberId}
-              onChange={(e) => setWaSettings({ ...waSettings, phoneNumberId: e.target.value })}
-              className={inputClass}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className={labelClass}>WhatsApp Phone Number ID</label>
+              <input
+                type="text"
+                placeholder={
+                  waSettings.hasPhoneNumberId
+                    ? `Configured (${waSettings.phoneNumberId}) — leave blank to keep`
+                    : 'e.g. 104238492012345'
+                }
+                value={waSettings.phoneNumberIdInput || ''}
+                onChange={(e) => setWaSettings({ ...waSettings, phoneNumberIdInput: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>WhatsApp Business Account ID</label>
+              <input
+                type="text"
+                placeholder={
+                  waSettings.businessAccountId
+                    ? `Configured (${waSettings.businessAccountId}) — leave blank to keep`
+                    : 'Optional WABA ID'
+                }
+                value={waSettings.businessAccountIdInput || ''}
+                onChange={(e) => setWaSettings({ ...waSettings, businessAccountIdInput: e.target.value })}
+                className={inputClass}
+              />
+            </div>
           </div>
-          <div>
-            <label className={labelClass}>WhatsApp Business Account ID</label>
-            <input
-              type="text"
-              placeholder="Optional WABA ID"
-              value={waSettings.businessAccountId}
-              onChange={(e) => setWaSettings({ ...waSettings, businessAccountId: e.target.value })}
-              className={inputClass}
-            />
-          </div>
+
           <div>
             <label className={labelClass}>Permanent / System Access Token</label>
             <input
               type="password"
-              placeholder={waSettings.hasAccessToken ? 'Token configured (leave blank to keep)' : 'EAAG...'}
+              placeholder={waSettings.hasAccessToken ? 'Token configured securely (leave blank to keep)' : 'EAAG...'}
               value={waSettings.accessToken}
               onChange={(e) => setWaSettings({ ...waSettings, accessToken: e.target.value })}
               className={inputClass}
             />
           </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className={labelClass}>Meta Approved Template Name</label>
+              <input
+                type="text"
+                required
+                placeholder="fee_payment_reminder"
+                value={waSettings.templateName}
+                onChange={(e) => setWaSettings({ ...waSettings, templateName: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Template Language Code</label>
+              <input
+                type="text"
+                required
+                placeholder="en or en_US"
+                value={waSettings.templateLanguage}
+                onChange={(e) => setWaSettings({ ...waSettings, templateLanguage: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 space-y-3">
+            <label className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(waSettings.safeTestMode)}
+                onChange={(e) => setWaSettings({ ...waSettings, safeTestMode: e.target.checked })}
+                className="w-4 h-4 accent-amber-600"
+              />
+              Enable Safe Test Mode (never send real WhatsApp messages to unapproved guardians)
+            </label>
+            <div>
+              <label className={labelClass}>Test Allowlist Numbers (International E.164, comma-separated)</label>
+              <input
+                type="text"
+                placeholder="+919800000001, +919800000002"
+                value={waSettings.testAllowlistPhones || ''}
+                onChange={(e) => setWaSettings({ ...waSettings, testAllowlistPhones: e.target.value })}
+                className={inputClass}
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                When Safe Test Mode is on, only allowlisted numbers trigger Meta API sends; all other guardians are safely simulated.
+              </p>
+            </div>
+          </div>
+
           <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
             <input
               type="checkbox"
@@ -788,11 +880,11 @@ export const FeesPage: React.FC = () => {
               onChange={(e) => setWaSettings({ ...waSettings, autoCheckEnabled: e.target.checked })}
               className="w-4 h-4 accent-emerald-600"
             />
-            Enable automatic scheduled overdue checks (&gt;2 consecutive unpaid months)
+            Enable automatic scheduled overdue checks (1+ consecutive unpaid month)
           </label>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setWaModalOpen(false)} className={btnSecondary}>Cancel</button>
-            <button type="submit" className={btnPrimary}>Save Configuration</button>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+            <button type="button" onClick={() => setWaModalOpen(false)} className={`${btnSecondary} w-full sm:w-auto`}>Cancel</button>
+            <button type="submit" className={`${btnPrimary} w-full sm:w-auto`}>Save Configuration</button>
           </div>
         </form>
       </Modal>

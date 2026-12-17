@@ -95,7 +95,7 @@ export const OverviewPage: React.FC = () => {
           >
             <span className="inline-flex items-center gap-2">
               <MessageSquareMore className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>{stats.overdueOverTwoMonthsCount} student(s) &gt;2 months unpaid — Review WhatsApp Alerts</span>
+              <span>{stats.overdueOverTwoMonthsCount} student(s) with 1+ unpaid month — Review WhatsApp Alerts</span>
             </span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </Link>
@@ -149,7 +149,7 @@ export const OverviewPage: React.FC = () => {
         <StatCard
           title="Pending Fees"
           value={formatCurrency(stats.pendingFees)}
-          subtitle={`${stats.overdueOverTwoMonthsCount} student(s) >2m overdue`}
+          subtitle={`${stats.overdueOverTwoMonthsCount} student(s) 1+ month unpaid`}
           icon={<AlertTriangle className="w-5 h-5" />}
           gradient="from-amber-500 to-orange-600"
         />
