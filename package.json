@@ -10,7 +10,7 @@
     "render-build": "npm install --include=dev && npm run build",
     "start": "node --experimental-strip-types server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types server/tests/api.test.ts"
+    "test": "node --experimental-strip-types --test server/tests/api.test.ts server/tests/productionAudit.test.ts"
   },
   "engines": {
     "node": ">=24.0.0"

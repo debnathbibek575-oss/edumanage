@@ -2,12 +2,27 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import fs from 'node:fs';
-import { closeDb, getDb, getDbPath } from './db/database.ts';
+import { closeDb, getDb, getDbPath, isServerlessRuntime } from './db/database.ts';
 import authRoutes from './routes/auth.ts';
 import teacherRoutes from './routes/teacher.ts';
 import teacherExtrasRoutes from './routes/teacherExtras.ts';
 import studentRoutes from './routes/student.ts';
 import { runAutomaticWhatsAppCheck } from './services/whatsapp.ts';
+
+export async function runScheduledWhatsAppChecks(): Promise<number> {
+  const db = await getDb();
+  const teachers = await db.queryAll<{ id: number }>(
+    `SELECT t.id
+     FROM teachers t
+     LEFT JOIN whatsapp_settings ws ON ws.teacher_id = t.id
+     WHERE COALESCE(ws.enabled, 1) = 1 AND COALESCE(ws.auto_check_enabled, 1) = 1`
+  );
+
+  for (const t of teachers) {
+    await runAutomaticWhatsAppCheck(t.id);
+  }
+  return teachers.length;
+}
 
 export function createApp() {
   const app = express();
@@ -28,23 +43,32 @@ export function createApp() {
     next();
   });
 
-  // Initialize SQLite schema (and dev-only seed if empty)
-  getDb();
-
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     try {
-      const db = getDb();
-      db.prepare('SELECT 1 as ok').get();
+      const db = await getDb();
+      await db.queryOne('SELECT 1 as ok');
       res.json({
         status: 'ok',
         service: 'EduManage Coaching Platform',
         environment: process.env.NODE_ENV || 'development',
         database: 'connected',
+        databaseMode: db.mode,
+        persistent: db.mode === 'turso' || !isServerlessRuntime(),
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
       console.error('[Health Check Failed]', err);
       res.status(503).json({ status: 'error', database: 'unavailable' });
+    }
+  });
+
+  // Ensure DB schema & optional demo seed are initialized before handling API routes
+  app.use('/api', async (_req, _res, next) => {
+    try {
+      await getDb();
+      next();
+    } catch (err) {
+      next(err);
     }
   });
 
@@ -58,15 +82,18 @@ export function createApp() {
     res.status(404).json({ error: 'API endpoint not found' });
   });
 
-  // Serve built React frontend in production
-  const distDir = path.join(process.cwd(), 'dist');
-  if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir, { maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0 }));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  } else if (process.env.NODE_ENV === 'production') {
-    console.warn('[Startup Warning] dist/ directory not found. Run "npm run build" before starting in production.');
+  // Serve built React frontend directly in traditional Node/Render mode
+  // (On Netlify, CDN serves static assets from dist/ and redirects /* -> /index.html)
+  if (!isServerlessRuntime()) {
+    const distDir = path.join(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir, { maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0 }));
+      app.get('/{*splat}', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    } else if (process.env.NODE_ENV === 'production') {
+      console.warn('[Startup Warning] dist/ directory not found. Run "npm run build" before starting in production.');
+    }
   }
 
   // Centralized Express error handler
@@ -86,6 +113,7 @@ export function createApp() {
 }
 
 const isMainModule =
+  !isServerlessRuntime() &&
   process.argv[1] &&
   (path.resolve(process.argv[1]) === path.resolve(import.meta.filename || '') ||
     process.argv[1].endsWith('server/index.ts') ||
@@ -96,6 +124,11 @@ if (isMainModule) {
   const HOST = process.env.HOST || '0.0.0.0';
   const app = createApp();
 
+  // Warm database connection on server boot
+  void getDb().catch((err) => {
+    console.error('[Startup DB Initialization Error]', err);
+  });
+
   const server = app.listen(PORT, HOST, () => {
     console.log(
       `EduManage server listening on http://${HOST}:${PORT} (env=${process.env.NODE_ENV || 'development'}, db=${getDbPath()})`
@@ -105,19 +138,7 @@ if (isMainModule) {
   // Automatic WhatsApp overdue fee check scheduler (every 60 minutes)
   const runAllTeachersWhatsAppCheck = async () => {
     try {
-      const db = getDb();
-      const teachers = db
-        .prepare(
-          `SELECT t.id
-           FROM teachers t
-           LEFT JOIN whatsapp_settings ws ON ws.teacher_id = t.id
-           WHERE COALESCE(ws.enabled, 1) = 1 AND COALESCE(ws.auto_check_enabled, 1) = 1`
-        )
-        .all() as Array<{ id: number }>;
-
-      for (const t of teachers) {
-        await runAutomaticWhatsAppCheck(t.id);
-      }
+      await runScheduledWhatsAppChecks();
     } catch (err) {
       console.error('Scheduled WhatsApp check error:', err);
     }

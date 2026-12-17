@@ -1,15 +1,20 @@
 import { getDb } from '../db/database.ts';
 
-export function logActivity(
+export async function logActivity(
   teacherId: number,
   actorRole: 'teacher' | 'student' | 'system',
   actorName: string,
   actionType: string,
   description: string
-): void {
-  const db = getDb();
-  db.prepare(
+): Promise<void> {
+  const db = await getDb();
+  await db.run(
     `INSERT INTO activity_logs (teacher_id, actor_role, actor_name, action_type, description)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(teacherId, actorRole, actorName, actionType, description);
+     VALUES (?, ?, ?, ?, ?)`,
+    teacherId,
+    actorRole,
+    actorName,
+    actionType,
+    description
+  );
 }

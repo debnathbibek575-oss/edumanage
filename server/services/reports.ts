@@ -15,66 +15,46 @@ function collectPdfBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
 }
 
 export async function generateStudentReportCardData(teacherId: number, studentId: number) {
-  const db = getDb();
-  const student = db
-    .prepare(
-      `SELECT s.*, b.name as batch_name, b.batch_code, t.name as teacher_name, t.institute_name
-       FROM students s
-       LEFT JOIN batches b ON b.id = s.batch_id
-       JOIN teachers t ON t.id = s.teacher_id
-       WHERE s.id = ? AND s.teacher_id = ?`
-    )
-    .get(studentId, teacherId) as
-    | {
-        id: number;
-        student_id: string;
-        full_name: string;
-        batch_id: number | null;
-        batch_name: string | null;
-        batch_code: string | null;
-        teacher_name: string;
-        institute_name: string;
-        phone: string;
-        guardian_phone: string;
-        admission_date: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const student = await db.queryOne<{
+    id: number;
+    student_id: string;
+    full_name: string;
+    batch_id: number | null;
+    batch_name: string | null;
+    batch_code: string | null;
+    teacher_name: string;
+    institute_name: string;
+    phone: string;
+    guardian_phone: string;
+    admission_date: string;
+  }>(
+    `SELECT s.*, b.name as batch_name, b.batch_code, t.name as teacher_name, t.institute_name
+     FROM students s
+     LEFT JOIN batches b ON b.id = s.batch_id
+     JOIN teachers t ON t.id = s.teacher_id
+     WHERE s.id = ? AND s.teacher_id = ?`,
+    studentId,
+    teacherId
+  );
 
   if (!student) return null;
 
-  const attRow = db
-    .prepare(
-      `SELECT
-         COUNT(*) as total_days,
-         SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) as present_days
-       FROM attendance
-       WHERE student_id = ? AND teacher_id = ?`
-    )
-    .get(studentId, teacherId) as { total_days: number; present_days: number | null };
+  const attRow = (await db.queryOne<{ total_days: number; present_days: number | null }>(
+    `SELECT
+       COUNT(*) as total_days,
+       SUM(CASE WHEN status = 'Present' THEN 1 ELSE 0 END) as present_days
+     FROM attendance
+     WHERE student_id = ? AND teacher_id = ?`,
+    studentId,
+    teacherId
+  )) || { total_days: 0, present_days: 0 };
 
   const totalDays = attRow.total_days || 0;
   const presentDays = attRow.present_days || 0;
   const attendancePercentage = totalDays > 0 ? Number(((presentDays / totalDays) * 100).toFixed(1)) : 0;
 
-  const tests = db
-    .prepare(
-      `SELECT
-         t.id as test_id,
-         t.name as test_name,
-         t.subject,
-         t.test_date,
-         t.max_marks,
-         tm.marks_obtained,
-         tm.remarks,
-         rs.rank_position,
-         rs.is_tied
-       FROM test_marks tm
-       JOIN tests t ON t.id = tm.test_id
-       LEFT JOIN ranking_snapshots rs ON rs.test_id = t.id AND rs.student_id = tm.student_id
-       WHERE tm.student_id = ? AND tm.teacher_id = ?
-       ORDER BY t.test_date DESC`
-    )
-    .all(studentId, teacherId) as Array<{
+  const tests = await db.queryAll<{
     test_id: number;
     test_name: string;
     subject: string;
@@ -84,7 +64,25 @@ export async function generateStudentReportCardData(teacherId: number, studentId
     remarks: string;
     rank_position: number | null;
     is_tied: number | null;
-  }>;
+  }>(
+    `SELECT
+       t.id as test_id,
+       t.name as test_name,
+       t.subject,
+       t.test_date,
+       t.max_marks,
+       tm.marks_obtained,
+       tm.remarks,
+       rs.rank_position,
+       rs.is_tied
+     FROM test_marks tm
+     JOIN tests t ON t.id = tm.test_id
+     LEFT JOIN ranking_snapshots rs ON rs.test_id = t.id AND rs.student_id = tm.student_id
+     WHERE tm.student_id = ? AND tm.teacher_id = ?
+     ORDER BY t.test_date DESC`,
+    studentId,
+    teacherId
+  );
 
   const subjectMap = new Map<string, { subject: string; obtained: number; max: number; count: number }>();
   let totalObtained = 0;
@@ -116,7 +114,7 @@ export async function generateStudentReportCardData(teacherId: number, studentId
   let batchRankedCount = 0;
 
   if (student.batch_id) {
-    const leaderboard = getBatchCumulativeLeaderboard(teacherId, student.batch_id);
+    const leaderboard = await getBatchCumulativeLeaderboard(teacherId, student.batch_id);
     batchRankedCount = leaderboard.length;
     const entry = leaderboard.find((e) => e.studentId === studentId);
     if (entry) {
@@ -125,21 +123,21 @@ export async function generateStudentReportCardData(teacherId: number, studentId
     }
   }
 
-  const feedbackRows = db
-    .prepare(
-      `SELECT record_date, homework_status, participation_score, performance_score, comments
-       FROM daily_performance
-       WHERE student_id = ? AND teacher_id = ?
-       ORDER BY record_date DESC
-       LIMIT 5`
-    )
-    .all(studentId, teacherId) as Array<{
+  const feedbackRows = await db.queryAll<{
     record_date: string;
     homework_status: string;
     participation_score: number;
     performance_score: number;
     comments: string;
-  }>;
+  }>(
+    `SELECT record_date, homework_status, participation_score, performance_score, comments
+     FROM daily_performance
+     WHERE student_id = ? AND teacher_id = ?
+     ORDER BY record_date DESC
+     LIMIT 5`,
+    studentId,
+    teacherId
+  );
 
   let overallGrade = 'Pending Assessment';
   let overallSummary = 'No examination scores recorded yet.';
@@ -354,22 +352,21 @@ export async function generateStudentReportCardPdfBuffer(teacherId: number, stud
 }
 
 export async function generateAnalyticsPdfBuffer(teacherId: number): Promise<Buffer> {
-  const db = getDb();
-  const teacher = db.prepare('SELECT name, institute_name FROM teachers WHERE id = ?').get(teacherId) as {
-    name: string;
-    institute_name: string;
-  };
-  const batches = db
-    .prepare(
-      `SELECT b.id, b.batch_code, b.name, COUNT(s.id) as student_count
-       FROM batches b
-       LEFT JOIN students s ON s.batch_id = b.id
-       WHERE b.teacher_id = ?
-       GROUP BY b.id`
-    )
-    .all(teacherId) as Array<{ id: number; batch_code: string; name: string; student_count: number }>;
+  const db = await getDb();
+  const teacher = (await db.queryOne<{ name: string; institute_name: string }>(
+    'SELECT name, institute_name FROM teachers WHERE id = ?',
+    teacherId
+  ))!;
+  const batches = await db.queryAll<{ id: number; batch_code: string; name: string; student_count: number }>(
+    `SELECT b.id, b.batch_code, b.name, COUNT(s.id) as student_count
+     FROM batches b
+     LEFT JOIN students s ON s.batch_id = b.id
+     WHERE b.teacher_id = ?
+     GROUP BY b.id`,
+    teacherId
+  );
 
-  const feeSummaries = getTeacherStudentFeeSummaries(teacherId);
+  const feeSummaries = await getTeacherStudentFeeSummaries(teacherId);
   const totalCollected = feeSummaries.reduce((a, b) => a + b.totalPaid, 0);
   const totalPending = feeSummaries.reduce((a, b) => a + b.pendingAmount, 0);
   const overdueStudents = feeSummaries.filter((s) => s.currentStatus === 'Overdue');
@@ -429,25 +426,28 @@ export async function generateAnalyticsPdfBuffer(teacherId: number): Promise<Buf
 }
 
 export async function generateAnalyticsExcelBuffer(teacherId: number): Promise<Buffer> {
-  const db = getDb();
+  const db = await getDb();
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'EduManage Smart Coaching';
   workbook.created = new Date();
 
-  const feeSummaries = getTeacherStudentFeeSummaries(teacherId);
-  const batches = db
-    .prepare('SELECT id, batch_code, name, subjects, schedule_summary, monthly_fee FROM batches WHERE teacher_id = ?')
-    .all(teacherId) as Array<{
-    id: number;
-    batch_code: string;
-    name: string;
-    subjects: string;
-    schedule_summary: string;
-    monthly_fee: number;
-  }>;
-
-  const attendanceRows = db
-    .prepare(
+  const [feeSummaries, batches, attendanceRows, examRows] = await Promise.all([
+    getTeacherStudentFeeSummaries(teacherId),
+    db.queryAll<{
+      id: number;
+      batch_code: string;
+      name: string;
+      subjects: string;
+      schedule_summary: string;
+      monthly_fee: number;
+    }>('SELECT id, batch_code, name, subjects, schedule_summary, monthly_fee FROM batches WHERE teacher_id = ?', teacherId),
+    db.queryAll<{
+      student_id: string;
+      full_name: string;
+      batch_name: string;
+      total_days: number;
+      present_days: number | null;
+    }>(
       `SELECT s.student_id, s.full_name, COALESCE(b.name, 'Unassigned') as batch_name,
               COUNT(a.id) as total_days,
               SUM(CASE WHEN a.status = 'Present' THEN 1 ELSE 0 END) as present_days
@@ -455,18 +455,19 @@ export async function generateAnalyticsExcelBuffer(teacherId: number): Promise<B
        LEFT JOIN batches b ON b.id = s.batch_id
        LEFT JOIN attendance a ON a.student_id = s.id
        WHERE s.teacher_id = ?
-       GROUP BY s.id`
-    )
-    .all(teacherId) as Array<{
-    student_id: string;
-    full_name: string;
-    batch_name: string;
-    total_days: number;
-    present_days: number | null;
-  }>;
-
-  const examRows = db
-    .prepare(
+       GROUP BY s.id`,
+      teacherId
+    ),
+    db.queryAll<{
+      test_name: string;
+      subject: string;
+      test_date: string;
+      max_marks: number;
+      student_id: string;
+      full_name: string;
+      marks_obtained: number;
+      rank_position: number | null;
+    }>(
       `SELECT t.name as test_name, t.subject, t.test_date, t.max_marks,
               s.student_id, s.full_name, tm.marks_obtained, rs.rank_position
        FROM test_marks tm
@@ -474,18 +475,10 @@ export async function generateAnalyticsExcelBuffer(teacherId: number): Promise<B
        JOIN students s ON s.id = tm.student_id
        LEFT JOIN ranking_snapshots rs ON rs.test_id = t.id AND rs.student_id = s.id
        WHERE tm.teacher_id = ?
-       ORDER BY t.test_date DESC, rs.rank_position ASC`
-    )
-    .all(teacherId) as Array<{
-    test_name: string;
-    subject: string;
-    test_date: string;
-    max_marks: number;
-    student_id: string;
-    full_name: string;
-    marks_obtained: number;
-    rank_position: number | null;
-  }>;
+       ORDER BY t.test_date DESC, rs.rank_position ASC`,
+      teacherId
+    ),
+  ]);
 
   const overviewSheet = workbook.addWorksheet('Overview');
   overviewSheet.columns = [

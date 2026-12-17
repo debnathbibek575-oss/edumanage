@@ -148,23 +148,19 @@ function buildReminderPreviewText(params: {
   );
 }
 
-function resolveWhatsAppConfig(teacherId: number) {
-  const db = getDb();
-  const settings = db
-    .prepare('SELECT * FROM whatsapp_settings WHERE teacher_id = ?')
-    .get(teacherId) as
-    | {
-        enabled: number;
-        phone_number_id: string;
-        business_account_id: string;
-        access_token: string;
-        template_name: string;
-        template_language: string;
-        safe_test_mode: number;
-        test_allowlist_phones: string;
-        auto_check_enabled: number;
-      }
-    | undefined;
+async function resolveWhatsAppConfig(teacherId: number) {
+  const db = await getDb();
+  const settings = await db.queryOne<{
+    enabled: number;
+    phone_number_id: string;
+    business_account_id: string;
+    access_token: string;
+    template_name: string;
+    template_language: string;
+    safe_test_mode: number;
+    test_allowlist_phones: string;
+    auto_check_enabled: number;
+  }>('SELECT * FROM whatsapp_settings WHERE teacher_id = ?', teacherId);
 
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || settings?.phone_number_id?.trim() || '';
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || settings?.access_token?.trim() || '';
@@ -200,8 +196,8 @@ function resolveWhatsAppConfig(teacherId: number) {
   };
 }
 
-export function getTeacherWhatsAppPublicSettings(teacherId: number) {
-  const cfg = resolveWhatsAppConfig(teacherId);
+export async function getTeacherWhatsAppPublicSettings(teacherId: number) {
+  const cfg = await resolveWhatsAppConfig(teacherId);
   return {
     enabled: cfg.enabled,
     phoneNumberId: cfg.phoneNumberId ? `***${cfg.phoneNumberId.slice(-4)}` : '',
@@ -275,21 +271,22 @@ export async function runAutomaticWhatsAppCheck(
   teacherId: number,
   options: { forceResend?: boolean; actorName?: string } = {}
 ): Promise<WhatsAppDispatchResult> {
-  const db = getDb();
-  const teacher = db
-    .prepare('SELECT id, name, institute_name FROM teachers WHERE id = ?')
-    .get(teacherId) as { id: number; name: string; institute_name: string } | undefined;
+  const db = await getDb();
+  const teacher = await db.queryOne<{ id: number; name: string; institute_name: string }>(
+    'SELECT id, name, institute_name FROM teachers WHERE id = ?',
+    teacherId
+  );
 
   if (!teacher) {
     throw new Error('Teacher not found');
   }
 
-  const cfg = resolveWhatsAppConfig(teacherId);
+  const cfg = await resolveWhatsAppConfig(teacherId);
   const providerMode: 'meta_cloud_api' | 'sandbox_simulation' = cfg.isLiveMeta
     ? 'meta_cloud_api'
     : 'sandbox_simulation';
 
-  const summaries = getTeacherStudentFeeSummaries(teacherId);
+  const summaries = await getTeacherStudentFeeSummaries(teacherId);
   // Trigger condition: fees remain unpaid for 1 or more consecutive months (>= 1)
   const eligible = summaries.filter((s) => s.consecutiveUnpaidMonths >= 1 && s.pendingAmount > 0);
 
@@ -312,21 +309,15 @@ export async function runAutomaticWhatsAppCheck(
     return result;
   }
 
-  const dupStmt = db.prepare(
-    `SELECT id FROM whatsapp_logs
-     WHERE teacher_id = ? AND student_id = ? AND reminder_cycle_key = ? AND status IN ('sent', 'simulated')`
-  );
-  const dupNoConsentStmt = db.prepare(
-    `SELECT id FROM whatsapp_logs
-     WHERE teacher_id = ? AND student_id = ? AND reminder_cycle_key = ? AND status = 'skipped_no_consent'`
-  );
-  const insertLogStmt = db.prepare(
-    `INSERT INTO whatsapp_logs (
+  const dupSql = `SELECT id FROM whatsapp_logs
+     WHERE teacher_id = ? AND student_id = ? AND reminder_cycle_key = ? AND status IN ('sent', 'simulated')`;
+  const dupNoConsentSql = `SELECT id FROM whatsapp_logs
+     WHERE teacher_id = ? AND student_id = ? AND reminder_cycle_key = ? AND status = 'skipped_no_consent'`;
+  const insertLogSql = `INSERT INTO whatsapp_logs (
        teacher_id, student_id, guardian_phone, pending_amount, pending_months,
        reminder_cycle_key, message_text, template_name, template_language,
        provider_mode, status, provider_message_id, http_status, attempt_count, last_attempt_at, error_message
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), ?)`
-  );
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), ?)`;
 
   for (const student of eligible) {
     const cycleKey = `${currentMonthKey}-m${student.consecutiveUnpaidMonths}`;
@@ -341,8 +332,9 @@ export async function runAutomaticWhatsAppCheck(
     // 1. Guardian consent is mandatory
     if (!student.guardianWhatsappConsent) {
       result.skippedNoConsentCount++;
-      if (!dupNoConsentStmt.get(teacherId, student.studentId, cycleKey)) {
-        insertLogStmt.run(
+      if (!(await db.queryOne(dupNoConsentSql, teacherId, student.studentId, cycleKey))) {
+        await db.run(
+          insertLogSql,
           teacherId,
           student.studentId,
           student.guardianPhone,
@@ -369,7 +361,7 @@ export async function runAutomaticWhatsAppCheck(
     }
 
     // 2. Duplicate prevention
-    if (!options.forceResend && dupStmt.get(teacherId, student.studentId, cycleKey)) {
+    if (!options.forceResend && (await db.queryOne(dupSql, teacherId, student.studentId, cycleKey))) {
       result.skippedDuplicateCount++;
       continue;
     }
@@ -378,7 +370,8 @@ export async function runAutomaticWhatsAppCheck(
     const phoneCheck = validateInternationalPhone(student.guardianPhone);
     if (!phoneCheck.valid) {
       result.failedCount++;
-      insertLogStmt.run(
+      await db.run(
+        insertLogSql,
         teacherId,
         student.studentId,
         student.guardianPhone,
@@ -407,7 +400,8 @@ export async function runAutomaticWhatsAppCheck(
     if (cfg.safeTestMode && !cfg.allowlistSet.has(phoneCheck.metaDigits)) {
       result.simulatedCount++;
       const safeId = `safetest.sim.${Date.now()}.${student.studentId}`;
-      insertLogStmt.run(
+      await db.run(
+        insertLogSql,
         teacherId,
         student.studentId,
         phoneCheck.e164,
@@ -452,7 +446,8 @@ export async function runAutomaticWhatsAppCheck(
 
       if (apiRes.ok && apiRes.messageId) {
         result.sentCount++;
-        insertLogStmt.run(
+        await db.run(
+          insertLogSql,
           teacherId,
           student.studentId,
           phoneCheck.e164,
@@ -476,7 +471,8 @@ export async function runAutomaticWhatsAppCheck(
         });
       } else {
         result.failedCount++;
-        insertLogStmt.run(
+        await db.run(
+          insertLogSql,
           teacherId,
           student.studentId,
           phoneCheck.e164,
@@ -502,7 +498,8 @@ export async function runAutomaticWhatsAppCheck(
     } else {
       result.simulatedCount++;
       const simId = `sim.wamid.${Date.now()}.${student.studentId}`;
-      insertLogStmt.run(
+      await db.run(
+        insertLogSql,
         teacherId,
         student.studentId,
         phoneCheck.e164,
@@ -528,7 +525,7 @@ export async function runAutomaticWhatsAppCheck(
   }
 
   if (result.sentCount > 0 || result.simulatedCount > 0 || result.failedCount > 0) {
-    logActivity(
+    await logActivity(
       teacherId,
       options.actorName ? 'teacher' : 'system',
       options.actorName || 'WhatsApp Auto-Notifier',
@@ -541,74 +538,80 @@ export async function runAutomaticWhatsAppCheck(
 }
 
 export async function retryWhatsAppLog(teacherId: number, logId: number) {
-  const db = getDb();
-  const log = db
-    .prepare(
-      `SELECT wl.*, s.full_name as student_name, s.student_id as student_code,
-              s.guardian_phone as current_guardian_phone, s.guardian_whatsapp_consent,
-              t.name as teacher_name, t.institute_name
-       FROM whatsapp_logs wl
-       JOIN students s ON s.id = wl.student_id
-       JOIN teachers t ON t.id = wl.teacher_id
-       WHERE wl.id = ? AND wl.teacher_id = ?`
-    )
-    .get(logId, teacherId) as
-    | {
-        id: number;
-        student_id: number;
-        student_name: string;
-        student_code: string;
-        current_guardian_phone: string;
-        guardian_whatsapp_consent: number;
-        teacher_name: string;
-        institute_name: string;
-        guardian_phone: string;
-        pending_amount: number;
-        pending_months: number;
-        reminder_cycle_key: string;
-        message_text: string;
-        status: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const log = await db.queryOne<{
+    id: number;
+    student_id: number;
+    student_name: string;
+    student_code: string;
+    current_guardian_phone: string;
+    guardian_whatsapp_consent: number;
+    teacher_name: string;
+    institute_name: string;
+    guardian_phone: string;
+    pending_amount: number;
+    pending_months: number;
+    reminder_cycle_key: string;
+    message_text: string;
+    status: string;
+  }>(
+    `SELECT wl.*, s.full_name as student_name, s.student_id as student_code,
+            s.guardian_phone as current_guardian_phone, s.guardian_whatsapp_consent,
+            t.name as teacher_name, t.institute_name
+     FROM whatsapp_logs wl
+     JOIN students s ON s.id = wl.student_id
+     JOIN teachers t ON t.id = wl.teacher_id
+     WHERE wl.id = ? AND wl.teacher_id = ?`,
+    logId,
+    teacherId
+  );
 
   if (!log) throw new Error('Notification log not found');
 
-  const cfg = resolveWhatsAppConfig(teacherId);
+  const cfg = await resolveWhatsAppConfig(teacherId);
   const targetPhone = log.current_guardian_phone || log.guardian_phone;
 
   // Enforce mandatory consent on retry too
   if (log.guardian_whatsapp_consent !== 1) {
-    db.prepare(
+    await db.run(
       `UPDATE whatsapp_logs
        SET status = 'skipped_no_consent', error_message = 'Guardian WhatsApp opt-in consent is disabled',
            attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-       WHERE id = ? AND teacher_id = ?`
-    ).run(logId, teacherId);
+       WHERE id = ? AND teacher_id = ?`,
+      logId,
+      teacherId
+    );
     return { status: 'skipped_no_consent', providerMode: cfg.isLiveMeta ? 'meta_cloud_api' : 'sandbox_simulation' };
   }
 
   // Enforce international E.164 phone format on retry
   const phoneCheck = validateInternationalPhone(targetPhone);
   if (!phoneCheck.valid) {
-    db.prepare(
+    await db.run(
       `UPDATE whatsapp_logs
        SET status = 'failed', error_message = ?, http_status = NULL,
            attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-       WHERE id = ? AND teacher_id = ?`
-    ).run(phoneCheck.error || 'Invalid international phone format', logId, teacherId);
+       WHERE id = ? AND teacher_id = ?`,
+      phoneCheck.error || 'Invalid international phone format',
+      logId,
+      teacherId
+    );
     return { status: 'failed', error: phoneCheck.error };
   }
 
   // Safe Test Mode gate on retry
   if (cfg.safeTestMode && !cfg.allowlistSet.has(phoneCheck.metaDigits)) {
-    db.prepare(
+    await db.run(
       `UPDATE whatsapp_logs
        SET status = 'simulated', provider_mode = 'sandbox_simulation',
            provider_message_id = ?, http_status = NULL,
            error_message = 'Safe Test Mode enabled: recipient not in test allowlist (simulated safely)',
            attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-       WHERE id = ? AND teacher_id = ?`
-    ).run(`safetest.retry.${Date.now()}`, logId, teacherId);
+       WHERE id = ? AND teacher_id = ?`,
+      `safetest.retry.${Date.now()}`,
+      logId,
+      teacherId
+    );
     return { status: 'simulated', providerMode: 'sandbox_simulation' };
   }
 
@@ -630,14 +633,13 @@ export async function retryWhatsAppLog(teacherId: number, logId: number) {
     });
 
     if (apiRes.ok && apiRes.messageId) {
-      db.prepare(
+      await db.run(
         `UPDATE whatsapp_logs
          SET status = 'sent', provider_mode = 'meta_cloud_api', guardian_phone = ?,
              template_name = ?, template_language = ?,
              provider_message_id = ?, http_status = ?, error_message = '',
              attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-         WHERE id = ? AND teacher_id = ?`
-      ).run(
+         WHERE id = ? AND teacher_id = ?`,
         phoneCheck.e164,
         cfg.templateName,
         cfg.templateLanguage,
@@ -649,14 +651,13 @@ export async function retryWhatsAppLog(teacherId: number, logId: number) {
       return { status: 'sent', providerMode: 'meta_cloud_api', messageId: apiRes.messageId };
     }
 
-    db.prepare(
+    await db.run(
       `UPDATE whatsapp_logs
        SET status = 'failed', provider_mode = 'meta_cloud_api', guardian_phone = ?,
            template_name = ?, template_language = ?,
            provider_message_id = '', http_status = ?, error_message = ?,
            attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-       WHERE id = ? AND teacher_id = ?`
-    ).run(
+       WHERE id = ? AND teacher_id = ?`,
       phoneCheck.e164,
       cfg.templateName,
       cfg.templateLanguage,
@@ -668,13 +669,19 @@ export async function retryWhatsAppLog(teacherId: number, logId: number) {
     return { status: 'failed', httpStatus: apiRes.httpStatus, error: apiRes.error };
   }
 
-  db.prepare(
+  await db.run(
     `UPDATE whatsapp_logs
      SET status = 'simulated', provider_mode = 'sandbox_simulation', guardian_phone = ?,
          template_name = ?, template_language = ?,
          provider_message_id = ?, http_status = NULL, error_message = '',
          attempt_count = attempt_count + 1, last_attempt_at = datetime('now')
-     WHERE id = ? AND teacher_id = ?`
-  ).run(phoneCheck.e164, cfg.templateName, cfg.templateLanguage, `sim.retry.${Date.now()}`, logId, teacherId);
+     WHERE id = ? AND teacher_id = ?`,
+    phoneCheck.e164,
+    cfg.templateName,
+    cfg.templateLanguage,
+    `sim.retry.${Date.now()}`,
+    logId,
+    teacherId
+  );
   return { status: 'simulated', providerMode: 'sandbox_simulation' };
 }

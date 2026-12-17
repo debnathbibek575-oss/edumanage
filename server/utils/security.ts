@@ -1,20 +1,23 @@
 import crypto from 'node:crypto';
 
-function resolveSessionSecret(): string {
+export function resolveSessionSecret(): string {
   const configured = process.env.SESSION_SECRET || process.env.AUTH_SECRET;
-  if (configured && configured.trim().length >= 16) {
+  if (configured && configured.trim().length >= 32) {
     return configured.trim();
   }
   if (process.env.NODE_ENV === 'production') {
-    console.error(
-      '[SECURITY WARNING] SESSION_SECRET is not set (or <16 chars) in production! Generating an ephemeral secret for this process; set SESSION_SECRET in your Render environment variables.'
+    throw new Error(
+      'SESSION_SECRET environment variable (minimum 32 characters) is mandatory in production.'
     );
-    return crypto.randomBytes(48).toString('hex');
+  }
+  if (configured && configured.trim().length >= 16) {
+    return configured.trim();
   }
   return 'edumanage-dev-session-secret-local-only';
 }
 
-const SESSION_SECRET = resolveSessionSecret();
+// Fail fast at startup if launched directly in production without SESSION_SECRET
+resolveSessionSecret();
 
 export interface SessionPayload {
   role: 'teacher' | 'student';
@@ -43,12 +46,13 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 export function signSessionToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+  const secret = resolveSessionSecret();
   const fullPayload: SessionPayload = {
     ...payload,
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const data = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(data).digest('base64url');
   return `${data}.${sig}`;
 }
 
@@ -57,7 +61,8 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [data, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(data).digest('base64url');
+  const secret = resolveSessionSecret();
+  const expectedSig = crypto.createHmac('sha256', secret).update(data).digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {

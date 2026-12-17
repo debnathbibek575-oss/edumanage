@@ -11,6 +11,7 @@ process.env.SESSION_SECRET = 'test-session-secret-with-at-least-32-chars';
 
 import { createApp } from '../index.ts';
 import { closeDb, getDb, getDbPath } from '../db/database.ts';
+import { handler as netlifyApiHandler, normalizeNetlifyEvent } from '../../netlify/functions/api.ts';
 
 let baseUrl = '';
 let server: any;
@@ -296,10 +297,11 @@ test('End-to-end Coaching Management API, Security, Rankings, WhatsApp & Reports
   assert.equal(prodConfig.data.demoMode, false);
 
   closeDb();
-  const reopenedDb = getDb();
-  const persistedBatch = reopenedDb
-    .prepare('SELECT name FROM batches WHERE id = ?')
-    .get(restoredBatchId) as { name: string } | undefined;
+  const reopenedDb = await getDb();
+  const persistedBatch = await reopenedDb.queryOne<{ name: string }>(
+    'SELECT name FROM batches WHERE id = ?',
+    restoredBatchId
+  );
   assert.equal(persistedBatch?.name, 'Olympiad Elite');
   process.env.NODE_ENV = prevNodeEnv;
 
@@ -437,4 +439,42 @@ test('End-to-end Coaching Management API, Security, Rankings, WhatsApp & Reports
     delete process.env.WHATSAPP_API_BASE_URL;
     await new Promise<void>((resolve) => mockMetaServer.close(() => resolve()));
   }
+
+  // 14. Netlify Functions Express wrapper verification
+  const normalized = normalizeNetlifyEvent({
+    rawUrl: 'https://example.netlify.app/.netlify/functions/api/health',
+    rawQuery: '',
+    path: '/.netlify/functions/api/health',
+    httpMethod: 'GET',
+    headers: { host: 'example.netlify.app' },
+    multiValueHeaders: {},
+    queryStringParameters: null,
+    multiValueQueryStringParameters: null,
+    body: null,
+    isBase64Encoded: false,
+  });
+  assert.equal(normalized.path, '/api/health');
+
+  const netlifyRes = await netlifyApiHandler(
+    {
+      rawUrl: 'https://example.netlify.app/.netlify/functions/api/health',
+      rawQuery: '',
+      path: '/.netlify/functions/api/health',
+      httpMethod: 'GET',
+      headers: { host: 'example.netlify.app' },
+      multiValueHeaders: {},
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      body: null,
+      isBase64Encoded: false,
+      requestContext: { identity: { sourceIp: '127.0.0.1' } },
+    } as any,
+    {} as any
+  );
+  assert.ok(netlifyRes);
+  assert.equal(netlifyRes.statusCode, 200);
+  const netlifyBody = JSON.parse(String(netlifyRes.body || '{}'));
+  assert.equal(netlifyBody.status, 'ok');
+  assert.equal(netlifyBody.database, 'connected');
+  assert.equal(netlifyBody.databaseMode, 'local_sqlite');
 });

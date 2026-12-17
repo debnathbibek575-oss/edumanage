@@ -49,7 +49,7 @@ router.get('/config', (_req, res) => {
   res.json({ demoMode });
 });
 
-router.post('/teacher/login', (req, res) => {
+router.post('/teacher/login', async (req, res) => {
   const parsed = teacherLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login input' });
@@ -57,21 +57,17 @@ router.post('/teacher/login', (req, res) => {
   }
 
   const { teacherName, teacherId, password } = parsed.data;
-  const db = getDb();
-  const teacher = db
-    .prepare('SELECT * FROM teachers WHERE UPPER(teacher_id) = UPPER(?)')
-    .get(teacherId.trim()) as
-    | {
-        id: number;
-        teacher_id: string;
-        name: string;
-        email: string;
-        phone: string;
-        institute_name: string;
-        subjects: string;
-        password_hash: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const teacher = await db.queryOne<{
+    id: number;
+    teacher_id: string;
+    name: string;
+    email: string;
+    phone: string;
+    institute_name: string;
+    subjects: string;
+    password_hash: string;
+  }>('SELECT * FROM teachers WHERE UPPER(teacher_id) = UPPER(?)', teacherId.trim());
 
   if (!teacher || normalizeName(teacher.name) !== normalizeName(teacherName) || !verifyPassword(password, teacher.password_hash)) {
     res.status(401).json({ error: 'Invalid Teacher Name, Teacher ID, or Password.' });
@@ -102,7 +98,7 @@ router.post('/teacher/login', (req, res) => {
   });
 });
 
-router.post('/teacher/register', (req, res) => {
+router.post('/teacher/register', async (req, res) => {
   const parsed = teacherRegisterSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
@@ -110,8 +106,8 @@ router.post('/teacher/register', (req, res) => {
   }
 
   const { teacherName, teacherId, instituteName, subjects, email, phone, password } = parsed.data;
-  const db = getDb();
-  const existing = db.prepare('SELECT id FROM teachers WHERE UPPER(teacher_id) = UPPER(?)').get(teacherId);
+  const db = await getDb();
+  const existing = await db.queryOne('SELECT id FROM teachers WHERE UPPER(teacher_id) = UPPER(?)', teacherId);
   if (existing) {
     res.status(409).json({ error: `Teacher ID "${teacherId}" is already registered.` });
     return;
@@ -120,16 +116,21 @@ router.post('/teacher/register', (req, res) => {
   const codeUpper = teacherId.toUpperCase();
   const passwordHash = hashPassword(password);
 
-  const info = db
-    .prepare(
-      `INSERT INTO teachers (teacher_id, name, email, phone, institute_name, subjects, password_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(codeUpper, teacherName, email, phone, instituteName, subjects, passwordHash);
+  const info = await db.run(
+    `INSERT INTO teachers (teacher_id, name, email, phone, institute_name, subjects, password_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    codeUpper,
+    teacherName,
+    email,
+    phone,
+    instituteName,
+    subjects,
+    passwordHash
+  );
 
   const newTeacherId = Number(info.lastInsertRowid);
-  db.prepare('INSERT INTO whatsapp_settings (teacher_id, enabled, auto_check_enabled) VALUES (?, 1, 1)').run(newTeacherId);
-  logActivity(newTeacherId, 'teacher', teacherName, 'TEACHER_REGISTERED', `Created coaching account for ${instituteName}.`);
+  await db.run('INSERT INTO whatsapp_settings (teacher_id, enabled, auto_check_enabled) VALUES (?, 1, 1)', newTeacherId);
+  await logActivity(newTeacherId, 'teacher', teacherName, 'TEACHER_REGISTERED', `Created coaching account for ${instituteName}.`);
 
   const token = signSessionToken({
     role: 'teacher',
@@ -155,7 +156,7 @@ router.post('/teacher/register', (req, res) => {
   });
 });
 
-router.post('/student/login', (req, res) => {
+router.post('/student/login', async (req, res) => {
   const parsed = studentLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login input' });
@@ -163,32 +164,29 @@ router.post('/student/login', (req, res) => {
   }
 
   const { studentName, studentId, password } = parsed.data;
-  const db = getDb();
-  const student = db
-    .prepare(
-      `SELECT s.*, b.name as batch_name, b.batch_code, t.institute_name, t.name as teacher_name
-       FROM students s
-       LEFT JOIN batches b ON b.id = s.batch_id
-       JOIN teachers t ON t.id = s.teacher_id
-       WHERE UPPER(s.student_id) = UPPER(?)`
-    )
-    .get(studentId.trim()) as
-    | {
-        id: number;
-        student_id: string;
-        teacher_id: number;
-        batch_id: number | null;
-        batch_name: string | null;
-        batch_code: string | null;
-        institute_name: string;
-        teacher_name: string;
-        full_name: string;
-        password_hash: string;
-        phone: string;
-        guardian_phone: string;
-        admission_date: string;
-      }
-    | undefined;
+  const db = await getDb();
+  const student = await db.queryOne<{
+    id: number;
+    student_id: string;
+    teacher_id: number;
+    batch_id: number | null;
+    batch_name: string | null;
+    batch_code: string | null;
+    institute_name: string;
+    teacher_name: string;
+    full_name: string;
+    password_hash: string;
+    phone: string;
+    guardian_phone: string;
+    admission_date: string;
+  }>(
+    `SELECT s.*, b.name as batch_name, b.batch_code, t.institute_name, t.name as teacher_name
+     FROM students s
+     LEFT JOIN batches b ON b.id = s.batch_id
+     JOIN teachers t ON t.id = s.teacher_id
+     WHERE UPPER(s.student_id) = UPPER(?)`,
+    studentId.trim()
+  );
 
   if (
     !student ||
@@ -225,32 +223,30 @@ router.post('/student/login', (req, res) => {
   });
 });
 
-router.post('/logout', (_req, res) => {
+router.post('/logout', (req, res) => {
+  const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
+    secure: isSecure,
     sameSite: 'lax',
     path: '/',
   });
   res.json({ ok: true });
 });
 
-router.get('/me', requireAuth, (req, res) => {
-  const db = getDb();
+router.get('/me', requireAuth, async (req, res) => {
+  const db = await getDb();
   const user = req.user!;
   if (user.role === 'teacher') {
-    const teacher = db
-      .prepare('SELECT id, teacher_id, name, email, phone, institute_name, subjects FROM teachers WHERE id = ?')
-      .get(user.id) as
-      | {
-          id: number;
-          teacher_id: string;
-          name: string;
-          email: string;
-          phone: string;
-          institute_name: string;
-          subjects: string;
-        }
-      | undefined;
+    const teacher = await db.queryOne<{
+      id: number;
+      teacher_id: string;
+      name: string;
+      email: string;
+      phone: string;
+      institute_name: string;
+      subjects: string;
+    }>('SELECT id, teacher_id, name, email, phone, institute_name, subjects FROM teachers WHERE id = ?', user.id);
     if (!teacher) {
       res.status(401).json({ error: 'Session no longer valid' });
       return;
@@ -270,28 +266,25 @@ router.get('/me', requireAuth, (req, res) => {
     return;
   }
 
-  const student = db
-    .prepare(
-      `SELECT s.id, s.student_id, s.full_name, s.batch_id, s.admission_date,
-              b.name as batch_name, b.batch_code, t.institute_name, t.name as teacher_name
-       FROM students s
-       LEFT JOIN batches b ON b.id = s.batch_id
-       JOIN teachers t ON t.id = s.teacher_id
-       WHERE s.id = ?`
-    )
-    .get(user.id) as
-    | {
-        id: number;
-        student_id: string;
-        full_name: string;
-        batch_id: number | null;
-        admission_date: string;
-        batch_name: string | null;
-        batch_code: string | null;
-        institute_name: string;
-        teacher_name: string;
-      }
-    | undefined;
+  const student = await db.queryOne<{
+    id: number;
+    student_id: string;
+    full_name: string;
+    batch_id: number | null;
+    admission_date: string;
+    batch_name: string | null;
+    batch_code: string | null;
+    institute_name: string;
+    teacher_name: string;
+  }>(
+    `SELECT s.id, s.student_id, s.full_name, s.batch_id, s.admission_date,
+            b.name as batch_name, b.batch_code, t.institute_name, t.name as teacher_name
+     FROM students s
+     LEFT JOIN batches b ON b.id = s.batch_id
+     JOIN teachers t ON t.id = s.teacher_id
+     WHERE s.id = ?`,
+    user.id
+  );
 
   if (!student) {
     res.status(401).json({ error: 'Session no longer valid' });
