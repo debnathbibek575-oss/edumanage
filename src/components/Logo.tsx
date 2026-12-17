@@ -1,14 +1,15 @@
 import React from 'react';
 
-export const BrandLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; subtitle?: string }> = ({
+export const BrandLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; subtitle?: string; hideSubtitleOnMobile?: boolean }> = ({
   size = 'md',
   subtitle,
+  hideSubtitleOnMobile = false,
 }) => {
   const iconSize = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
-  const textSize = size === 'sm' ? 'text-lg' : size === 'lg' ? 'text-2xl' : 'text-xl';
+  const textSize = size === 'sm' ? 'text-base sm:text-lg' : size === 'lg' ? 'text-2xl' : 'text-lg sm:text-xl';
 
   return (
-    <div className="inline-flex items-center gap-3 select-none">
+    <div className="inline-flex items-center gap-2.5 sm:gap-3 select-none min-w-0 max-w-full">
       <div
         className={`${iconSize} rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 p-2 shadow-lg shadow-indigo-500/25 flex items-center justify-center shrink-0`}
       >
@@ -27,12 +28,16 @@ export const BrandLogo: React.FC<{ size?: 'sm' | 'md' | 'lg'; subtitle?: string 
           <path d="M30 13.5V21" stroke="#FDE047" strokeWidth="2" strokeLinecap="round" />
         </svg>
       </div>
-      <div className="leading-tight">
-        <div className={`font-display font-extrabold tracking-tight ${textSize} bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 dark:from-blue-400 dark:via-indigo-400 dark:to-purple-400 bg-clip-text text-transparent`}>
+      <div className="leading-tight min-w-0">
+        <div className={`font-display font-extrabold tracking-tight truncate ${textSize} bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 dark:from-blue-400 dark:via-indigo-400 dark:to-purple-400 bg-clip-text text-transparent`}>
           EduManage
         </div>
         {subtitle && (
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tracking-wide">
+          <div
+            className={`text-[11px] font-medium text-slate-500 dark:text-slate-400 tracking-wide truncate ${
+              hideSubtitleOnMobile ? 'hidden sm:block' : ''
+            }`}
+          >
             {subtitle}
           </div>
         )}

@@ -156,7 +156,7 @@ export const AnalyticsReportsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
           <button
             type="button"
             onClick={() => downloadFile('/api/teacher/analytics/export/pdf', 'EduManage-Analytics-Report.pdf')}
@@ -179,10 +179,10 @@ export const AnalyticsReportsPage: React.FC = () => {
 
       {/* Analytics Charts Grid */}
       <div className="grid lg:grid-cols-2 gap-6">
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <h3 className="font-display font-bold text-base mb-1">Batch-Wise Student Distribution</h3>
-          <p className="text-xs text-slate-500 mb-4">Proportional student split across batches</p>
-          <div className="h-64">
+          <p className="text-xs text-slate-500 mb-3">Proportional student split across batches</p>
+          <div className="h-52 sm:h-60 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -191,10 +191,9 @@ export const AnalyticsReportsPage: React.FC = () => {
                   nameKey="name"
                   cx="50%"
                   cy="50%"
-                  innerRadius={52}
-                  outerRadius={88}
+                  innerRadius={45}
+                  outerRadius={78}
                   paddingAngle={4}
-                  label={({ name, studentCount }) => `${name} (${studentCount})`}
                 >
                   {(analytics.batchDistribution || []).map((_: any, i: number) => (
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
@@ -204,17 +203,25 @@ export const AnalyticsReportsPage: React.FC = () => {
               </PieChart>
             </ResponsiveContainer>
           </div>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 mt-2">
+            {(analytics.batchDistribution || []).map((b: any, i: number) => (
+              <div key={b.batch_code || b.name} className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: PIE_COLORS[i % PIE_COLORS.length] }} />
+                <span>{b.name} ({b.studentCount})</span>
+              </div>
+            ))}
+          </div>
         </Card>
 
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <h3 className="font-display font-bold text-base mb-1">Test Performance Trends</h3>
           <p className="text-xs text-slate-500 mb-4">Average batch percentage across conducted examinations</p>
-          <div className="h-64">
+          <div className="h-56 sm:h-64 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={analytics.testPerformanceTrends}>
+              <LineChart data={analytics.testPerformanceTrends} margin={{ top: 5, right: 8, left: -18, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" strokeOpacity={0.2} />
-                <XAxis dataKey="testName" tick={{ fontSize: 11 }} stroke="#64748b" />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} stroke="#64748b" />
+                <XAxis dataKey="testName" tick={{ fontSize: 10 }} stroke="#64748b" />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} stroke="#64748b" />
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', backgroundColor: 'rgba(15,23,42,0.92)', color: '#fff' }}
                 />
@@ -224,15 +231,15 @@ export const AnalyticsReportsPage: React.FC = () => {
           </div>
         </Card>
 
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <h3 className="font-display font-bold text-base mb-1">Daily Attendance Rate (%)</h3>
           <p className="text-xs text-slate-500 mb-4">Percentage of students present across recorded days</p>
-          <div className="h-64">
+          <div className="h-56 sm:h-64 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analytics.dailyAttendance}>
+              <BarChart data={analytics.dailyAttendance} margin={{ top: 5, right: 8, left: -18, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" strokeOpacity={0.2} />
-                <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="#64748b" />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} stroke="#64748b" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="#64748b" />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} stroke="#64748b" />
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', backgroundColor: 'rgba(15,23,42,0.92)', color: '#fff' }}
                 />
@@ -242,18 +249,18 @@ export const AnalyticsReportsPage: React.FC = () => {
           </div>
         </Card>
 
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <h3 className="font-display font-bold text-base mb-1">Monthly Fee Collection (₹)</h3>
           <p className="text-xs text-slate-500 mb-4">
             Collected: <strong>{formatCurrency(analytics.overview.totalCollected)}</strong> • Pending:{' '}
             <strong className="text-amber-600">{formatCurrency(analytics.overview.totalPendingFees)}</strong>
           </p>
-          <div className="h-64">
+          <div className="h-56 sm:h-64 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analytics.monthlyFeeCollection}>
+              <BarChart data={analytics.monthlyFeeCollection} margin={{ top: 5, right: 8, left: -12, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" strokeOpacity={0.2} />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="#64748b" />
-                <YAxis tick={{ fontSize: 12 }} stroke="#64748b" />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#64748b" />
+                <YAxis tick={{ fontSize: 11 }} stroke="#64748b" />
                 <Tooltip
                   contentStyle={{ borderRadius: '12px', border: 'none', backgroundColor: 'rgba(15,23,42,0.92)', color: '#fff' }}
                 />
@@ -297,7 +304,7 @@ export const AnalyticsReportsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <select
               value={selectedStudentId}
               onChange={(e) => handleSelectStudent(e.target.value)}
@@ -310,7 +317,7 @@ export const AnalyticsReportsPage: React.FC = () => {
               ))}
             </select>
             {selectedStudentId && (
-              <>
+              <div className="grid grid-cols-2 sm:flex gap-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -326,7 +333,7 @@ export const AnalyticsReportsPage: React.FC = () => {
                 <button type="button" onClick={handleShareReportCard} className={btnSecondary}>
                   <Share2 className="w-4 h-4" /> Share
                 </button>
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -383,7 +390,7 @@ export const AnalyticsReportsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
             <button type="button" onClick={handleCreateSnapshot} className={btnSecondary}>
               <Database className="w-4 h-4 text-indigo-500" /> Create SQLite Snapshot
             </button>
@@ -404,12 +411,12 @@ export const AnalyticsReportsPage: React.FC = () => {
         {backups.length > 0 && (
           <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
             {backups.slice(0, 6).map((b) => (
-              <div key={b.id} className="flex items-center justify-between px-4 py-2.5 bg-slate-50/70 dark:bg-slate-900">
-                <div>
-                  <span className="font-bold">{b.filename}</span>
+              <div key={b.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-4 py-2.5 bg-slate-50/70 dark:bg-slate-900">
+                <div className="min-w-0">
+                  <span className="font-bold break-all">{b.filename}</span>
                   <span className="ml-2 text-slate-500">({b.backup_type})</span>
                 </div>
-                <div className="text-slate-500">
+                <div className="text-slate-500 shrink-0">
                   {(b.size_bytes / 1024).toFixed(1)} KB • {b.created_at}
                 </div>
               </div>

@@ -131,7 +131,7 @@ export const PerformancePage: React.FC = () => {
             Track daily homework completion, classroom participation, personal teacher comments, and improvement graphs.
           </p>
         </div>
-        <button type="button" onClick={() => setFormOpen(true)} disabled={students.length === 0} className={btnPrimary}>
+        <button type="button" onClick={() => setFormOpen(true)} disabled={students.length === 0} className={`${btnPrimary} w-full sm:w-auto`}>
           <Plus className="w-4 h-4" /> Log Daily Performance
         </button>
       </div>
@@ -161,9 +161,9 @@ export const PerformancePage: React.FC = () => {
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
             Daily Performance Score (out of 10) vs Scaled Classroom Participation (out of 10)
           </p>
-          <div className="h-60">
+          <div className="h-56 sm:h-60 min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
+              <LineChart data={chartData} margin={{ top: 5, right: 8, left: -18, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" strokeOpacity={0.2} />
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="#64748b" />
                 <YAxis domain={[0, 10]} tick={{ fontSize: 12 }} stroke="#64748b" />
@@ -310,9 +310,9 @@ export const PerformancePage: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setFormOpen(false)} className={btnSecondary}>Cancel</button>
-            <button type="submit" disabled={saving} className={btnPrimary}>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+            <button type="button" onClick={() => setFormOpen(false)} className={`${btnSecondary} w-full sm:w-auto`}>Cancel</button>
+            <button type="submit" disabled={saving} className={`${btnPrimary} w-full sm:w-auto`}>
               {saving ? 'Saving...' : 'Save Performance Entry'}
             </button>
           </div>

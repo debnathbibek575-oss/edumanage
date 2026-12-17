@@ -109,10 +109,10 @@ export const RankingsPage: React.FC = () => {
 
       <div className="grid lg:grid-cols-2 gap-6">
         {/* Cumulative Leaderboard */}
-        <Card className="p-5">
-          <div className="flex items-center justify-between mb-4">
+        <Card className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="font-display font-bold text-base flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-500" /> Cumulative Batch Leaderboard
+              <Trophy className="w-5 h-5 text-amber-500 shrink-0" /> Cumulative Batch Leaderboard
             </h3>
             <Badge variant="blue">Tie-Safe Ranking</Badge>
           </div>
@@ -123,47 +123,67 @@ export const RankingsPage: React.FC = () => {
               description="Enter student marks in Tests & Examinations to generate batch rankings."
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
-                    <th className="py-2.5 px-3">Rank</th>
-                    <th className="py-2.5 px-3">Student</th>
-                    <th className="py-2.5 px-3">Total Score</th>
-                    <th className="py-2.5 px-3">Percentage</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                  {leaderboard.map((row: any) => (
-                    <tr key={row.studentId}>
-                      <td className="py-3 px-3 font-display font-extrabold text-indigo-600 dark:text-indigo-400">
-                        #{row.rankPosition} {row.isTied && <span className="text-[10px] font-semibold text-purple-500">(Tied)</span>}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-bold">{row.studentName}</div>
-                        <div className="text-xs text-slate-500">{row.studentCode}</div>
-                      </td>
-                      <td className="py-3 px-3 text-xs font-medium">
-                        {row.totalMarksObtained} / {row.totalMaxMarks}
-                      </td>
-                      <td className="py-3 px-3">
-                        <Badge variant={row.percentage >= 85 ? 'green' : row.percentage >= 65 ? 'blue' : 'amber'}>
-                          {row.percentage}%
-                        </Badge>
-                      </td>
+            <>
+              <div className="sm:hidden space-y-2.5">
+                {leaderboard.map((row: any) => (
+                  <div key={row.studentId} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm truncate">
+                        <span className="text-indigo-600 dark:text-indigo-400 mr-1.5">#{row.rankPosition}</span>
+                        {row.studentName}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {row.studentCode} • {row.totalMarksObtained}/{row.totalMaxMarks} {row.isTied ? '• Tied' : ''}
+                      </div>
+                    </div>
+                    <Badge variant={row.percentage >= 85 ? 'green' : row.percentage >= 65 ? 'blue' : 'amber'} className="shrink-0">
+                      {row.percentage}%
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
+                      <th className="py-2.5 px-3">Rank</th>
+                      <th className="py-2.5 px-3">Student</th>
+                      <th className="py-2.5 px-3">Total Score</th>
+                      <th className="py-2.5 px-3">Percentage</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {leaderboard.map((row: any) => (
+                      <tr key={row.studentId}>
+                        <td className="py-3 px-3 font-display font-extrabold text-indigo-600 dark:text-indigo-400">
+                          #{row.rankPosition} {row.isTied && <span className="text-[10px] font-semibold text-purple-500">(Tied)</span>}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold">{row.studentName}</div>
+                          <div className="text-xs text-slate-500">{row.studentCode}</div>
+                        </td>
+                        <td className="py-3 px-3 text-xs font-medium">
+                          {row.totalMarksObtained} / {row.totalMaxMarks}
+                        </td>
+                        <td className="py-3 px-3">
+                          <Badge variant={row.percentage >= 85 ? 'green' : row.percentage >= 65 ? 'blue' : 'amber'}>
+                            {row.percentage}%
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
 
         {/* Per-Examination Snapshot */}
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h3 className="font-display font-bold text-base flex items-center gap-2">
-              <Medal className="w-5 h-5 text-indigo-500" /> Examination Ranking Snapshot
+              <Medal className="w-5 h-5 text-indigo-500 shrink-0" /> Examination Ranking Snapshot
             </h3>
             <select
               value={testId}
@@ -181,33 +201,51 @@ export const RankingsPage: React.FC = () => {
           {examSnapshot.length === 0 ? (
             <p className="text-sm text-slate-500 py-8 text-center">No ranking snapshot recorded for the selected test.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
-                    <th className="py-2.5 px-3">Rank</th>
-                    <th className="py-2.5 px-3">Student</th>
-                    <th className="py-2.5 px-3">Marks</th>
-                    <th className="py-2.5 px-3">%</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
-                  {examSnapshot.map((row: any) => (
-                    <tr key={row.id}>
-                      <td className="py-3 px-3 font-bold text-purple-600 dark:text-purple-400">
-                        #{row.rank_position} {row.is_tied === 1 && <span className="text-[10px]">(Tied)</span>}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-bold">{row.student_name}</div>
-                        <div className="text-xs text-slate-500">{row.student_code}</div>
-                      </td>
-                      <td className="py-3 px-3">{row.marks_obtained} / {row.max_marks}</td>
-                      <td className="py-3 px-3 font-bold">{row.percentage}%</td>
+            <>
+              <div className="sm:hidden space-y-2.5">
+                {examSnapshot.map((row: any) => (
+                  <div key={row.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm truncate">
+                        <span className="text-purple-600 dark:text-purple-400 mr-1.5">#{row.rank_position}</span>
+                        {row.student_name}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {row.marks_obtained} / {row.max_marks} {row.is_tied === 1 ? '• Tied' : ''}
+                      </div>
+                    </div>
+                    <Badge variant="purple" className="shrink-0">{row.percentage}%</Badge>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-left text-sm border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase text-slate-500">
+                      <th className="py-2.5 px-3">Rank</th>
+                      <th className="py-2.5 px-3">Student</th>
+                      <th className="py-2.5 px-3">Marks</th>
+                      <th className="py-2.5 px-3">%</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {examSnapshot.map((row: any) => (
+                      <tr key={row.id}>
+                        <td className="py-3 px-3 font-bold text-purple-600 dark:text-purple-400">
+                          #{row.rank_position} {row.is_tied === 1 && <span className="text-[10px]">(Tied)</span>}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold">{row.student_name}</div>
+                          <div className="text-xs text-slate-500">{row.student_code}</div>
+                        </td>
+                        <td className="py-3 px-3">{row.marks_obtained} / {row.max_marks}</td>
+                        <td className="py-3 px-3 font-bold">{row.percentage}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
       </div>

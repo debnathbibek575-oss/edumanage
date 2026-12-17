@@ -184,7 +184,7 @@ export const RoutineNoticesPage: React.FC = () => {
             Organize weekly batch schedules and broadcast announcements to specific batches or the entire institute.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
           <button type="button" onClick={openCreateRoutine} disabled={batches.length === 0} className={btnSecondary}>
             <Plus className="w-4 h-4" /> Add Class Slot
           </button>
@@ -199,7 +199,7 @@ export const RoutineNoticesPage: React.FC = () => {
 
       <div className="grid xl:grid-cols-12 gap-6">
         {/* Class Routine Section */}
-        <div className="xl:col-span-7 space-y-4">
+        <div className="xl:col-span-7 space-y-4 min-w-0">
           <Card className="p-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <h3 className="font-display font-bold text-base flex items-center gap-2">
@@ -271,7 +271,7 @@ export const RoutineNoticesPage: React.FC = () => {
         </div>
 
         {/* Notice Board Section */}
-        <div className="xl:col-span-5 space-y-4">
+        <div className="xl:col-span-5 space-y-4 min-w-0">
           <Card className="p-5">
             <h3 className="font-display font-bold text-base flex items-center gap-2 mb-4">
               <BellRing className="w-5 h-5 text-rose-500" /> Institute Notice Board

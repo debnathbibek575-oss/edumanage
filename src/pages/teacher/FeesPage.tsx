@@ -232,7 +232,7 @@ export const FeesPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
           <button type="button" onClick={() => setGenOpen(true)} className={btnSecondary}>
             <CalendarPlus className="w-4 h-4 text-indigo-500" /> Generate Monthly Dues
           </button>
@@ -278,17 +278,17 @@ export const FeesPage: React.FC = () => {
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 gap-1">
+      <div className="flex sm:inline-flex overflow-x-auto p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 gap-1 max-w-full">
         {[
           { id: 'ledger', label: 'Student Fee Records' },
-          { id: 'whatsapp', label: `WhatsApp Reminder Logs (${waLogs.length})` },
+          { id: 'whatsapp', label: `WhatsApp Logs (${waLogs.length})` },
           { id: 'collections', label: 'Monthly Collections & Receipts' },
         ].map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id as any)}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 min-h-[38px] rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               tab === t.id
                 ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
@@ -321,7 +321,48 @@ export const FeesPage: React.FC = () => {
             <div className="text-xs text-slate-500">Showing {summaries.length} student fee account(s)</div>
           </Card>
 
-          <Card className="overflow-hidden">
+          {/* Mobile Fee Records Cards */}
+          <div className="lg:hidden space-y-3">
+            {summaries.map((s) => (
+              <Card key={s.studentId} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 dark:text-white truncate">{s.fullName}</div>
+                    <div className="text-xs text-slate-500 truncate">{s.studentCode} • {s.batchName}</div>
+                    <div className="text-xs text-slate-500 mt-0.5">Guardian: {s.guardianPhone}</div>
+                  </div>
+                  <Badge
+                    variant={s.currentStatus === 'Paid' ? 'green' : s.currentStatus === 'Overdue' ? 'red' : 'amber'}
+                    className="shrink-0"
+                  >
+                    {s.currentStatus}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40">
+                    <div className="text-[10px] text-slate-500 uppercase">Paid</div>
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(s.totalPaid)}</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40">
+                    <div className="text-[10px] text-slate-500 uppercase">Pending</div>
+                    <div className="font-bold text-amber-700 dark:text-amber-300">{formatCurrency(s.pendingAmount)}</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">
+                    <div className="text-[10px] text-slate-500 uppercase">Unpaid</div>
+                    <div className="font-bold">{s.consecutiveUnpaidMonths}m</div>
+                  </div>
+                </div>
+
+                <button type="button" onClick={() => openStudentLedger(s)} className={`${btnPrimary} w-full`}>
+                  <Plus className="w-4 h-4" /> Manage / Record Payment
+                </button>
+              </Card>
+            ))}
+          </div>
+
+          {/* Desktop Fee Records Table */}
+          <Card className="hidden lg:block overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
@@ -382,9 +423,9 @@ export const FeesPage: React.FC = () => {
 
       {tab === 'whatsapp' && (
         <div className="space-y-4">
-          <Card className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-blue-500/10">
+          <Card className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-blue-500/10">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-display font-bold text-base">WhatsApp Business Platform API</h3>
                 <Badge variant={waSettings.providerMode === 'meta_cloud_api' ? 'green' : 'purple'}>
                   {waSettings.providerMode === 'meta_cloud_api' ? 'Live Meta Cloud API' : 'Sandbox Simulation Mode'}
@@ -394,7 +435,7 @@ export const FeesPage: React.FC = () => {
                 Automatically sends reminders to guardians with opt-in consent when fees remain unpaid for &gt;2 consecutive months, with duplicate prevention.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2 shrink-0">
               <button type="button" onClick={() => setWaModalOpen(true)} className={btnSecondary}>
                 <Settings className="w-4 h-4" /> API Settings
               </button>
@@ -404,7 +445,65 @@ export const FeesPage: React.FC = () => {
             </div>
           </Card>
 
-          <Card className="overflow-hidden">
+          {/* Mobile WhatsApp Logs */}
+          <div className="lg:hidden space-y-3">
+            {waLogs.length === 0 ? (
+              <Card className="p-6 text-center text-sm text-slate-500">
+                No WhatsApp notifications logged yet. Tap &ldquo;Check &amp; Notify Now&rdquo; to evaluate overdue students.
+              </Card>
+            ) : (
+              waLogs.map((log) => (
+                <Card key={log.id} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {log.student_name} ({log.student_code})
+                      </div>
+                      <div className="text-slate-500">{log.guardian_phone}</div>
+                    </div>
+                    <Badge
+                      variant={
+                        log.status === 'sent'
+                          ? 'green'
+                          : log.status === 'simulated'
+                          ? 'blue'
+                          : log.status === 'failed'
+                          ? 'red'
+                          : 'amber'
+                      }
+                      className="shrink-0"
+                    >
+                      {log.status}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="text-rose-600">
+                      Pending: {formatCurrency(log.pending_amount)} ({log.pending_months}m)
+                    </span>
+                    <span className="text-slate-400">{log.provider_mode}</span>
+                  </div>
+                  <p className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                    {log.message_text}
+                  </p>
+                  {log.error_message && <p className="text-rose-600">{log.error_message}</p>}
+                  <div className="flex items-center justify-between gap-2 pt-1 text-slate-400">
+                    <span>{log.created_at}</span>
+                    {log.status === 'failed' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRetryLog(log.id)}
+                        className={`${btnSecondary} py-1.5 px-3 text-xs min-h-[36px]`}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Retry
+                      </button>
+                    )}
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+
+          <Card className="hidden lg:block overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
@@ -485,11 +584,11 @@ export const FeesPage: React.FC = () => {
 
       {tab === 'collections' && (
         <div className="grid lg:grid-cols-2 gap-6">
-          <Card className="p-5">
+          <Card className="p-4 sm:p-5">
             <h3 className="font-display font-bold text-base mb-4">Monthly Fee Collection Trend</h3>
-            <div className="h-64">
+            <div className="h-56 sm:h-64 min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={collections.monthlyCollections}>
+                <BarChart data={collections.monthlyCollections} margin={{ top: 5, right: 8, left: -12, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" strokeOpacity={0.2} />
                   <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="#64748b" />
                   <YAxis tick={{ fontSize: 12 }} stroke="#64748b" />
@@ -545,7 +644,7 @@ export const FeesPage: React.FC = () => {
           <div className="space-y-5">
             <form onSubmit={handleRecordPayment} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-3">
               <h4 className="font-display font-bold text-sm">Record Full or Partial Payment</h4>
-              <div className="grid sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className={labelClass}>Amount (₹)</label>
                   <input type="number" min="1" step="1" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className={inputClass} />
@@ -579,12 +678,12 @@ export const FeesPage: React.FC = () => {
               <h4 className="font-display font-bold text-sm mb-2">Monthly Billing Dues</h4>
               <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
                 {payDetail.dues.map((d: any) => (
-                  <div key={d.id} className="flex items-center justify-between px-4 py-2.5 bg-white dark:bg-slate-900">
+                  <div key={d.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-white dark:bg-slate-900">
                     <div>
                       <span className="font-bold">{d.billing_month}</span>
                       <span className="text-slate-500 ml-2">Due: {d.due_date}</span>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
                       <span>
                         Paid {formatCurrency(d.amount_paid)} / {formatCurrency(d.amount_due)}
                       </span>
@@ -595,7 +694,7 @@ export const FeesPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleMarkDuePaid(d.id)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                          className="px-3 py-1.5 min-h-[34px] rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
                         >
                           Mark Paid
                         </button>

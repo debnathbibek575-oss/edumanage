@@ -64,15 +64,15 @@ export const TeacherAuthPage: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/40">
-      <header className="max-w-6xl w-full mx-auto px-4 py-5 flex items-center justify-between">
-        <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600">
-          <ArrowLeft className="w-4 h-4" /> Back to Home
+      <header className="max-w-6xl w-full mx-auto px-4 py-4 sm:py-5 flex items-center justify-between gap-3">
+        <Link to="/" className="inline-flex items-center gap-2 min-h-[40px] text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600">
+          <ArrowLeft className="w-4 h-4 shrink-0" /> Back to Home
         </Link>
         <ThemeToggle />
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl p-7 sm:p-8 animate-fade-in-up">
+      <main className="flex-1 flex items-center justify-center px-3 sm:px-4 py-6 sm:py-8">
+        <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 sm:p-8 animate-fade-in-up">
           <div className="text-center mb-6">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-500/25 mb-3">
               <ShieldCheck className="w-7 h-7" />
@@ -154,7 +154,7 @@ export const TeacherAuthPage: React.FC = () => {
                     className={inputClass}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className={labelClass}>Subjects</label>
                     <input
@@ -278,18 +278,20 @@ export const StudentAuthPage: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50 dark:from-slate-950 dark:via-slate-900 dark:to-purple-950/40">
-      <header className="max-w-6xl w-full mx-auto px-4 py-5 flex items-center justify-between">
-        <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-purple-600">
-          <ArrowLeft className="w-4 h-4" /> Back to Home
+      <header className="max-w-6xl w-full mx-auto px-4 py-4 sm:py-5 flex items-center justify-between gap-3">
+        <Link to="/" className="inline-flex items-center gap-2 min-h-[40px] text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-purple-600 shrink-0">
+          <ArrowLeft className="w-4 h-4 shrink-0" /> Back to Home
         </Link>
-        <div className="flex items-center gap-3">
-          <BrandLogo size="sm" />
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="hidden xs:block sm:block">
+            <BrandLogo size="sm" />
+          </div>
           <ThemeToggle />
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl p-7 sm:p-8 animate-fade-in-up">
+      <main className="flex-1 flex items-center justify-center px-3 sm:px-4 py-6 sm:py-8">
+        <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xl p-5 sm:p-8 animate-fade-in-up">
           <div className="text-center mb-6">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-lg shadow-purple-500/25 mb-3">
               <GraduationCap className="w-7 h-7" />
@@ -348,7 +350,7 @@ export const StudentAuthPage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-semibold text-sm shadow-md transition-all cursor-pointer disabled:opacity-50"
+              className="w-full py-3 min-h-[44px] rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-semibold text-sm shadow-md transition-all cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Signing In...' : 'Sign In to Student Dashboard'}
             </button>
@@ -362,7 +364,7 @@ export const StudentAuthPage: React.FC = () => {
                 </span>
                 <span>Password: student123</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => fillDemo('Aarav Patel', 'STU-2026-001')}

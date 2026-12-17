@@ -171,7 +171,7 @@ export const BatchesPage: React.FC = () => {
             Create unlimited batches, assign subjects & schedules, and manage batch-wise student rosters.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className={btnPrimary}>
+        <button type="button" onClick={openCreate} className={`${btnPrimary} w-full sm:w-auto`}>
           <Plus className="w-4 h-4" /> Create New Batch
         </button>
       </div>
@@ -256,14 +256,14 @@ export const BatchesPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Fee: <strong className="text-slate-900 dark:text-white">{formatCurrency(b.monthly_fee)}/mo</strong>
                   </span>
                   <button
                     type="button"
                     onClick={() => setRosterBatch(b)}
-                    className={`${btnSecondary} py-1.5 px-3 text-xs`}
+                    className={`${btnSecondary} py-2 px-3 text-xs min-h-[38px]`}
                   >
                     <Users className="w-3.5 h-3.5 text-indigo-500" /> Manage Students
                   </button>
@@ -353,11 +353,11 @@ export const BatchesPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setFormOpen(false)} className={btnSecondary}>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setFormOpen(false)} className={`${btnSecondary} w-full sm:w-auto`}>
               Cancel
             </button>
-            <button type="submit" disabled={saving} className={btnPrimary}>
+            <button type="submit" disabled={saving} className={`${btnPrimary} w-full sm:w-auto`}>
               {saving ? 'Saving...' : editing ? 'Update Batch' : 'Create Batch'}
             </button>
           </div>
@@ -404,15 +404,15 @@ export const BatchesPage: React.FC = () => {
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 {rosterMembers.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between px-4 py-3 bg-white dark:bg-slate-900">
-                    <div>
-                      <div className="font-semibold text-sm text-slate-900 dark:text-white">{s.full_name}</div>
+                  <div key={s.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 bg-white dark:bg-slate-900">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">{s.full_name}</div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">{s.student_id}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleBatchStudent(rosterBatch.id, s.id, 'remove')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer self-start sm:self-center"
                     >
                       <UserMinus className="w-3.5 h-3.5" /> Remove
                     </button>

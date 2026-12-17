@@ -214,7 +214,7 @@ export const ExamsPage: React.FC = () => {
             Schedule batch examinations, enter/update marks, and automatically compute percentages, averages, and rankings.
           </p>
         </div>
-        <button type="button" onClick={openCreate} disabled={batches.length === 0} className={btnPrimary}>
+        <button type="button" onClick={openCreate} disabled={batches.length === 0} className={`${btnPrimary} w-full sm:w-auto`}>
           <Plus className="w-4 h-4" /> Create Test
         </button>
       </div>
@@ -283,14 +283,14 @@ export const ExamsPage: React.FC = () => {
                   {t.description && <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">{t.description}</p>}
                 </div>
 
-                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-xs">
                     <span className="text-slate-500">Batch Average: </span>
                     <strong className="text-indigo-600 dark:text-indigo-400">
                       {t.avg_marks !== null ? `${t.avg_marks}/${t.max_marks} (${t.avg_percentage}%)` : 'Not graded'}
                     </strong>
                   </div>
-                  <button type="button" onClick={() => openMarksModal(t)} className={btnPrimary}>
+                  <button type="button" onClick={() => openMarksModal(t)} className={`${btnPrimary} w-full sm:w-auto`}>
                     <ClipboardEdit className="w-4 h-4" /> Enter / View Marks
                   </button>
                 </div>
@@ -363,73 +363,127 @@ export const ExamsPage: React.FC = () => {
             {markEntries.length === 0 ? (
               <p className="text-sm text-slate-500 py-6 text-center">No students assigned to this batch yet.</p>
             ) : (
-              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[11px] font-bold uppercase text-slate-500">
-                      <th className="py-3 px-3">Student</th>
-                      <th className="py-3 px-3 w-32">Marks (/{marksModalTest.max_marks})</th>
-                      <th className="py-3 px-3 w-20">%</th>
-                      <th className="py-3 px-3">Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {markEntries.map((s) => {
-                      const d = markDraft[s.student_id] || { marks: '', remarks: '' };
-                      const pct =
-                        d.marks !== '' && marksModalTest.max_marks > 0
-                          ? ((Number(d.marks) / marksModalTest.max_marks) * 100).toFixed(1)
-                          : '—';
-                      return (
-                        <tr key={s.student_id}>
-                          <td className="py-2.5 px-3">
-                            <div className="font-bold">{s.full_name}</div>
+              <>
+                {/* Mobile Marks Entry Cards */}
+                <div className="sm:hidden space-y-3">
+                  {markEntries.map((s) => {
+                    const d = markDraft[s.student_id] || { marks: '', remarks: '' };
+                    const pct =
+                      d.marks !== '' && marksModalTest.max_marks > 0
+                        ? ((Number(d.marks) / marksModalTest.max_marks) * 100).toFixed(1)
+                        : '—';
+                    return (
+                      <div key={s.student_id} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-sm">{s.full_name}</div>
                             <div className="text-xs text-slate-500">{s.student_code}</div>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="number"
-                              min="0"
-                              max={marksModalTest.max_marks}
-                              step="0.5"
-                              placeholder="Score"
-                              value={d.marks}
-                              onChange={(e) =>
-                                setMarkDraft((prev) => ({
-                                  ...prev,
-                                  [s.student_id]: { ...d, marks: e.target.value },
-                                }))
-                              }
-                              className={`${inputClass} py-1.5`}
-                            />
-                          </td>
-                          <td className="py-2.5 px-3 font-semibold text-indigo-600 dark:text-indigo-400">
-                            {pct === '—' ? '—' : `${pct}%`}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <input
-                              type="text"
-                              placeholder="Feedback..."
-                              value={d.remarks}
-                              onChange={(e) =>
-                                setMarkDraft((prev) => ({
-                                  ...prev,
-                                  [s.student_id]: { ...d, remarks: e.target.value },
-                                }))
-                              }
-                              className={`${inputClass} py-1.5 text-xs`}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </div>
+                          <Badge variant="purple">{pct === '—' ? '—' : `${pct}%`}</Badge>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            max={marksModalTest.max_marks}
+                            step="0.5"
+                            placeholder={`Marks /${marksModalTest.max_marks}`}
+                            value={d.marks}
+                            onChange={(e) =>
+                              setMarkDraft((prev) => ({
+                                ...prev,
+                                [s.student_id]: { ...d, marks: e.target.value },
+                              }))
+                            }
+                            className={inputClass}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Remarks..."
+                            value={d.remarks}
+                            onChange={(e) =>
+                              setMarkDraft((prev) => ({
+                                ...prev,
+                                [s.student_id]: { ...d, remarks: e.target.value },
+                              }))
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Marks Table */}
+                <div className="hidden sm:block overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-[11px] font-bold uppercase text-slate-500">
+                        <th className="py-3 px-3">Student</th>
+                        <th className="py-3 px-3 w-32">Marks (/{marksModalTest.max_marks})</th>
+                        <th className="py-3 px-3 w-20">%</th>
+                        <th className="py-3 px-3">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {markEntries.map((s) => {
+                        const d = markDraft[s.student_id] || { marks: '', remarks: '' };
+                        const pct =
+                          d.marks !== '' && marksModalTest.max_marks > 0
+                            ? ((Number(d.marks) / marksModalTest.max_marks) * 100).toFixed(1)
+                            : '—';
+                        return (
+                          <tr key={s.student_id}>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold">{s.full_name}</div>
+                              <div className="text-xs text-slate-500">{s.student_code}</div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="number"
+                                min="0"
+                                max={marksModalTest.max_marks}
+                                step="0.5"
+                                placeholder="Score"
+                                value={d.marks}
+                                onChange={(e) =>
+                                  setMarkDraft((prev) => ({
+                                    ...prev,
+                                    [s.student_id]: { ...d, marks: e.target.value },
+                                  }))
+                                }
+                                className={`${inputClass} py-1.5`}
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-indigo-600 dark:text-indigo-400">
+                              {pct === '—' ? '—' : `${pct}%`}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="text"
+                                placeholder="Feedback..."
+                                value={d.remarks}
+                                onChange={(e) =>
+                                  setMarkDraft((prev) => ({
+                                    ...prev,
+                                    [s.student_id]: { ...d, remarks: e.target.value },
+                                  }))
+                                }
+                                className={`${inputClass} py-1.5 text-xs`}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setMarksModalTest(null)} className={btnSecondary}>Cancel</button>
-              <button type="submit" disabled={savingMarks || markEntries.length === 0} className={btnPrimary}>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button type="button" onClick={() => setMarksModalTest(null)} className={`${btnSecondary} w-full sm:w-auto`}>Cancel</button>
+              <button type="submit" disabled={savingMarks || markEntries.length === 0} className={`${btnPrimary} w-full sm:w-auto`}>
                 <Save className="w-4 h-4" /> {savingMarks ? 'Saving...' : 'Save Marks & Update Ranks'}
               </button>
             </div>
