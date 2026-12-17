@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, clearAuthToken } from '../lib/api';
 
 export interface TeacherUser {
   role: 'teacher';
@@ -67,8 +67,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // ignore
+    } finally {
+      clearAuthToken();
+      setUser(null);
     }
-    setUser(null);
   };
 
   return (

@@ -11,7 +11,6 @@ process.env.SESSION_SECRET = 'test-session-secret-with-at-least-32-chars';
 
 import { createApp } from '../index.ts';
 import { closeDb, getDb, getDbPath } from '../db/database.ts';
-import { handler as netlifyApiHandler, normalizeNetlifyEvent } from '../../netlify/functions/api.ts';
 
 let baseUrl = '';
 let server: any;
@@ -440,41 +439,34 @@ test('End-to-end Coaching Management API, Security, Rankings, WhatsApp & Reports
     await new Promise<void>((resolve) => mockMetaServer.close(() => resolve()));
   }
 
-  // 14. Netlify Functions Express wrapper verification
-  const normalized = normalizeNetlifyEvent({
-    rawUrl: 'https://example.netlify.app/.netlify/functions/api/health',
-    rawQuery: '',
-    path: '/.netlify/functions/api/health',
-    httpMethod: 'GET',
-    headers: { host: 'example.netlify.app' },
-    multiValueHeaders: {},
-    queryStringParameters: null,
-    multiValueQueryStringParameters: null,
-    body: null,
-    isBase64Encoded: false,
-  });
-  assert.equal(normalized.path, '/api/health');
+  // 14. CORS preflight & cross-origin headers verification for Netlify frontend -> Render backend
+  const prevCorsOrigin = process.env.CORS_ORIGIN;
+  process.env.CORS_ORIGIN = 'https://edumanage-app.netlify.app';
+  try {
+    const preflightAllowed = await fetch(`${baseUrl}/api/teacher/students`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://edumanage-app.netlify.app',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'Authorization, Content-Type',
+      },
+    });
+    assert.equal(preflightAllowed.status, 204);
+    assert.equal(preflightAllowed.headers.get('access-control-allow-origin'), 'https://edumanage-app.netlify.app');
+    assert.equal(preflightAllowed.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(preflightAllowed.headers.get('access-control-allow-headers') || '', /Authorization/i);
 
-  const netlifyRes = await netlifyApiHandler(
-    {
-      rawUrl: 'https://example.netlify.app/.netlify/functions/api/health',
-      rawQuery: '',
-      path: '/.netlify/functions/api/health',
-      httpMethod: 'GET',
-      headers: { host: 'example.netlify.app' },
-      multiValueHeaders: {},
-      queryStringParameters: null,
-      multiValueQueryStringParameters: null,
-      body: null,
-      isBase64Encoded: false,
-      requestContext: { identity: { sourceIp: '127.0.0.1' } },
-    } as any,
-    {} as any
-  );
-  assert.ok(netlifyRes);
-  assert.equal(netlifyRes.statusCode, 200);
-  const netlifyBody = JSON.parse(String(netlifyRes.body || '{}'));
-  assert.equal(netlifyBody.status, 'ok');
-  assert.equal(netlifyBody.database, 'connected');
-  assert.equal(netlifyBody.databaseMode, 'local_sqlite');
+    const preflightBlocked = await fetch(`${baseUrl}/api/teacher/students`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://evil-site.example.com',
+        'Access-Control-Request-Method': 'GET',
+      },
+    });
+    assert.equal(preflightBlocked.status, 403);
+    assert.equal(preflightBlocked.headers.get('access-control-allow-origin'), null);
+  } finally {
+    if (prevCorsOrigin !== undefined) process.env.CORS_ORIGIN = prevCorsOrigin;
+    else delete process.env.CORS_ORIGIN;
+  }
 });

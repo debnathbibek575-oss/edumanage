@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, GraduationCap, ShieldCheck, Sparkles, UserPlus, LogIn } from 'lucide-react';
 import { BrandLogo } from '../components/Logo';
 import { AlertBanner, ThemeToggle, btnPrimary, btnSecondary, inputClass, labelClass } from '../components/UI';
-import { apiFetch } from '../lib/api';
+import { apiFetch, setAuthToken } from '../lib/api';
 import { useAuth, type AuthUser } from '../contexts/AuthContext';
 
 export const TeacherAuthPage: React.FC = () => {
@@ -49,10 +49,11 @@ export const TeacherAuthPage: React.FC = () => {
           ? { teacherName, teacherId, password }
           : { teacherName, teacherId, password, instituteName, subjects, email, phone };
 
-      const res = await apiFetch<{ user: AuthUser }>(endpoint, {
+      const res = await apiFetch<{ token?: string; user: AuthUser }>(endpoint, {
         method: 'POST',
         body: JSON.stringify(body),
       });
+      if (res.token) setAuthToken(res.token);
       setUser(res.user);
       navigate(redirect);
     } catch (err) {
@@ -263,10 +264,11 @@ export const StudentAuthPage: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const res = await apiFetch<{ user: AuthUser }>('/api/auth/student/login', {
+      const res = await apiFetch<{ token?: string; user: AuthUser }>('/api/auth/student/login', {
         method: 'POST',
         body: JSON.stringify({ studentName, studentId, password }),
       });
+      if (res.token) setAuthToken(res.token);
       setUser(res.user);
       navigate(redirect);
     } catch (err) {

@@ -1,99 +1,62 @@
-# Deploying EduManage to Netlify
+# Deploying EduManage (Netlify Frontend + Render Backend + Turso DB)
 
-EduManage has been adapted to run seamlessly on **Netlify** using:
+EduManage uses a clean split-hosting production architecture:
 
-- **Netlify CDN (`dist/`)** for the React + TypeScript frontend
-- **Netlify Functions (`netlify/functions/api.ts`)** wrapping the Express 5 backend via `serverless-http` (including binary MIME support for PDF Report Cards and Excel `.xlsx` exports)
-- **Netlify Scheduled Functions (`netlify/functions/whatsapp-cron.ts`)** for hourly WhatsApp overdue fee checks (`0 * * * *`)
-- **Turso (libSQL over HTTPS via `@libsql/client/web`)** for persistent serverless relational database storage (with automatic fallback to local `node:sqlite` for local development & tests)
-
----
-
-## Architecture Overview on Netlify
-
-```
-Browser (React SPA)
-   │
-   ├── GET /*                 ──▶ Netlify Static CDN (dist/index.html)
-   ├── ALL /api/*             ──▶ netlify/functions/api.ts (Express + serverless-http)
-   └── Hourly Cron (0 * * * *)──▶ netlify/functions/whatsapp-cron.ts
-                                         │
-                                         ▼
-                              Turso Cloud DB (libSQL / SQLite)
-                              via TURSO_DATABASE_URL + TURSO_AUTH_TOKEN
-```
-
-> **Important:** Netlify Functions have an ephemeral `/tmp` filesystem that resets across cold starts. To keep teachers, students, attendance, marks, fees, notices, and logs persistent online, configure **Turso** (free tier includes generous database storage & row reads).
+- **Frontend (Netlify Static CDN)**: React + TypeScript + Tailwind built into `dist/` via `npm run build` (`NODE_VERSION = "24"` in `netlify.toml`, SPA fallback `/* -> /index.html`). No Netlify Functions are required.
+- **Backend (Render Web Service)**: Express 5 API (`server/index.ts` via `npm start`) listening on `process.env.PORT` (`0.0.0.0`), handling authentication, CORS, PDF Report Cards, Excel exports, and the hourly WhatsApp scheduler.
+- **Production Database (Turso libSQL)**: Connected over HTTPS via `@libsql/client/web` using `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Local VS Code development continues using Node 24 SQLite (`data/edumanage.db`).
 
 ---
 
 ## Step 1: Create a Free Turso Database
 
-1. Sign up at [https://turso.tech](https://turso.tech) and install/use the Turso dashboard or CLI.
-2. Create a database (e.g., `edumanage-prod`).
-3. Copy the **Database URL** (starts with `libsql://...`) -> save as `TURSO_DATABASE_URL`.
-4. Generate a **Database Auth Token** -> save as `TURSO_AUTH_TOKEN`.
+1. Sign up at [https://turso.tech](https://turso.tech) and create a database (e.g. `edumanage-prod`).
+2. Copy the **Database URL** (`libsql://...`) → `TURSO_DATABASE_URL`.
+3. Create a **Database Auth Token** → `TURSO_AUTH_TOKEN`.
 
-EduManage automatically creates all tables and indexes on first request to Turso — no manual SQL migration step is required.
-
----
-
-## Step 2: Configure Environment Variables in Netlify
-
-In **Netlify Dashboard -> Site configuration -> Environment variables**, add:
-
-| Variable | Required | Value / Notes |
-| --- | --- | --- |
-| `NODE_ENV` | Yes | `production` |
-| `TURSO_DATABASE_URL` | Yes (for persistence) | `libsql://your-db-org.turso.io` |
-| `TURSO_AUTH_TOKEN` | Yes (with Turso) | Your Turso database auth token |
-| `SESSION_SECRET` | **Yes** | Strong random 64-char hex string (`openssl rand -hex 32`) |
-| `SEED_DEMO_DATA` | Optional | Set `true` for initial demo deploy (HR showcase), or `false` for clean coaching institute signup |
-| `ENABLE_DEMO_CREDENTIALS` | Optional | Keep `false` in real institute production |
-| `WHATSAPP_API_VERSION` | Optional | `v21.0` |
-| `WHATSAPP_PHONE_NUMBER_ID` | Optional | Meta Cloud API Phone Number ID |
-| `WHATSAPP_BUSINESS_ACCOUNT_ID` | Optional | Meta WhatsApp Business Account ID |
-| `WHATSAPP_ACCESS_TOKEN` | Optional | Meta Permanent System User Token (kept secret on server only) |
-| `WHATSAPP_TEMPLATE_NAME` | Optional | Approved template name (default: `fee_payment_reminder`) |
-| `WHATSAPP_TEMPLATE_LANGUAGE` | Optional | Language code (default: `en`) |
-| `WHATSAPP_SAFE_TEST_MODE` | Optional | `true` to restrict live WhatsApp sends to allowlisted test phones only |
-| `WHATSAPP_TEST_ALLOWLIST` | Optional | Comma-separated E.164 test phone numbers |
+EduManage automatically creates all tables and indexes on startup.
 
 ---
 
-## Step 3: Build & Redirect Configuration (`netlify.toml`)
+## Step 2: Deploy the Express Backend to Render
 
-Already configured in [`netlify.toml`](./netlify.toml):
-
-- **Build command:** `npm run build`
-- **Publish directory:** `dist`
-- **Functions directory:** `netlify/functions`
-- **Bundler:** `esbuild` with `external_node_modules = ["pdfkit", "exceljs", "@libsql/client"]` (preserves PDFKit `.afm` font metrics and ExcelJS runtime assets)
-- **API Rewrite:** `/api/* -> /.netlify/functions/api/:splat` (`status = 200`, `force = true`)
-- **SPA Fallback:** `/* -> /index.html` (`status = 200`)
-
----
-
-## Step 4: Deploy to Netlify
-
-1. Push your repository to GitHub (make sure `.env` and `data/` remain gitignored).
-2. In Netlify, choose **Add new site -> Import an existing project** and select your repository.
-3. Netlify automatically detects `netlify.toml`.
-4. Add the environment variables from Step 2 before clicking **Deploy site** (or redeploy after setting them).
+1. Push your branch/repo to GitHub.
+2. In **Render Dashboard**, create a **New Web Service** (or Blueprint from `render.yaml`) connected to your GitHub repo:
+   - **Build Command:** `npm install --include=dev && npm run build`
+   - **Start Command:** `npm start`
+   - **Health Check Path:** `/api/health`
+3. Add Render Environment Variables:
+   - `NODE_ENV` = `production`
+   - `HOST` = `0.0.0.0`
+   - `SESSION_SECRET` = strong random string (at least 32 chars, e.g. `openssl rand -hex 32`)
+   - `TURSO_DATABASE_URL` = `libsql://your-db.turso.io`
+   - `TURSO_AUTH_TOKEN` = your Turso auth token
+   - `CORS_ORIGIN` = `https://your-site.netlify.app` *(update once Netlify URL is created)*
+   - `ENABLE_DEMO_CREDENTIALS` = `false` *(or `true` temporarily for demo showcase if `NODE_ENV` allows; use `SEED_DEMO_DATA=true` once if you want sample teachers/students seeded)*
+   - Optional WhatsApp Cloud API vars: `WHATSAPP_API_VERSION`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANGUAGE`, `WHATSAPP_SAFE_TEST_MODE`, `WHATSAPP_TEST_ALLOWLIST`.
+4. Copy your live Render URL (for example, `https://edumanage-api.onrender.com`).
 
 ---
 
-## Step 5: Verify the Live Deployment
+## Step 3: Deploy the React Frontend to Netlify
 
-1. Open `https://<your-site>.netlify.app/api/health`.
+1. In **Netlify Dashboard → Add new site → Import an existing project**, select your GitHub repo.
+2. Netlify reads `netlify.toml` automatically:
+   - **Build command:** `npm run build`
+   - **Publish directory:** `dist`
+3. Under **Site configuration → Environment variables**, add:
+   - `VITE_API_BASE_URL` = `https://your-render-service.onrender.com` *(exact Render backend URL, no trailing slash)*
+4. Deploy the site and copy your Netlify URL (for example, `https://your-site.netlify.app`).
+5. Go back to **Render → Environment Variables**, set `CORS_ORIGIN` = `https://your-site.netlify.app` (no trailing slash), and redeploy/restart Render.
+
+---
+
+## Step 4: Verify Production End-to-End
+
+1. Open `https://your-render-service.onrender.com/api/health`:
    Confirm `"status": "ok"`, `"database": "connected"`, `"databaseMode": "turso"`, and `"persistent": true`.
-2. Log in as a teacher (or register a new coaching account), create a batch/student, record attendance & fees, and download a PDF Report Card and Excel Analytics export.
-3. Re-check after a page refresh to confirm records persist in Turso.
-
----
-
-## Notes on Free Hosting Tier & Backups
-
-- **Scheduled Function (`whatsapp-cron.ts`)**: Runs hourly (`0 * * * *`) on deployed Netlify production sites to evaluate overdue fee reminders (`consecutiveUnpaidMonths >= 1`). Note: Netlify only invokes Scheduled Functions on **published production deploys** (not local dev unless invoked via Netlify CLI).
-- **Database Backups on Netlify**: Use **JSON Export Backup** & **Restore JSON** inside the Teacher Backup section (works in both Turso and local SQLite modes), plus Turso's built-in point-in-time recovery. Local `.db` SQLite snapshot downloads apply only to self-hosted/Render local SQLite mode.
-- **Function Timeouts**: Netlify synchronous functions allow ~10s–26s per request, which easily accommodates API queries, PDF generation, Excel exports, and Meta WhatsApp Cloud API dispatches.
+2. Open `https://your-site.netlify.app`:
+   - Test Teacher/Student registration or login.
+   - Refresh the page and confirm the session stays active.
+   - Create a student/fee payment, refresh, and confirm persistence in Turso.
+   - Download a PDF Report Card and an Excel export.

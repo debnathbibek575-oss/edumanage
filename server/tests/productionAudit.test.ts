@@ -10,11 +10,10 @@ process.env.SESSION_SECRET = 'audit-session-secret-minimum-32-chars-ok';
 
 import { startLocalLibsqlHttpServer } from './tursoMockServer.ts';
 import { assertDatabaseConfig, closeDb, getDb, getDbPath, withTransaction } from '../db/database.ts';
+import { createApp, runScheduledWhatsAppChecks } from '../index.ts';
 import { resolveSessionSecret, signSessionToken } from '../utils/security.ts';
-import { handler as netlifyApiHandler, normalizeNetlifyEvent } from '../../netlify/functions/api.ts';
-import { handler as whatsappCronHandler } from '../../netlify/functions/whatsapp-cron.ts';
 
-test('Production config guards: SESSION_SECRET and serverless persistence are strictly enforced', async () => {
+test('Production config guards: SESSION_SECRET and database env checks are strictly enforced', async () => {
   const prevNodeEnv = process.env.NODE_ENV;
   const prevSecret = process.env.SESSION_SECRET;
   const prevAuthSecret = process.env.AUTH_SECRET;
@@ -75,7 +74,7 @@ test('Repo hygiene: no secrets or local SQLite database files are tracked by git
   }
 });
 
-test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, transactions, Netlify binary PDF/Excel, JSON restore, and cron', async () => {
+test('Render Express + Turso (@libsql/client/web) over HTTP: CORS, Bearer auth, cross-origin cookies, PDF/Excel, JSON restore, and WhatsApp scheduler', async () => {
   const tursoToken = 'test-turso-bearer-token-123';
   const sqliteBackingPath = path.join(tempDir, 'turso-backing.sqlite');
   const libsqlServer = await startLocalLibsqlHttpServer(sqliteBackingPath, tursoToken);
@@ -83,16 +82,18 @@ test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, t
   const prevNodeEnv = process.env.NODE_ENV;
   const prevTursoUrl = process.env.TURSO_DATABASE_URL;
   const prevTursoToken = process.env.TURSO_AUTH_TOKEN;
-  const prevNetlify = process.env.NETLIFY;
   const prevSeed = process.env.SEED_DEMO_DATA;
+  const prevCorsOrigin = process.env.CORS_ORIGIN;
+
+  let httpServer: any;
 
   try {
     closeDb();
     process.env.NODE_ENV = 'production';
-    process.env.NETLIFY = 'true';
     process.env.SEED_DEMO_DATA = 'true';
     process.env.TURSO_DATABASE_URL = libsqlServer.url;
     process.env.TURSO_AUTH_TOKEN = tursoToken;
+    process.env.CORS_ORIGIN = 'https://edumanage-frontend.netlify.app';
 
     // 1. Concurrent cold-start calls must initialize schema & seed once without UNIQUE race failures
     const clients = await Promise.all([getDb(), getDb(), getDb(), getDb()]);
@@ -113,7 +114,6 @@ test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, t
              VALUES (?, 1, 'Rollback Batch', 'Physics', 'Mon', 1000)`,
             'BCH-ROLLBACK-1'
           );
-          // Duplicate batch_code triggers constraint failure -> must rollback first insert
           await tx.run(
             `INSERT INTO batches (batch_code, teacher_id, name, subjects, schedule_summary, monthly_fee)
              VALUES (?, 1, 'Duplicate Batch', 'Physics', 'Tue', 1000)`,
@@ -125,172 +125,141 @@ test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, t
     const afterRollbackBatches = (await db.queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM batches'))!.cnt;
     assert.equal(afterRollbackBatches, beforeBatches);
 
-    // 3. Netlify event normalization when requestContext is omitted and rawQuery is used
-    const norm = normalizeNetlifyEvent({
-      rawUrl: 'https://site.netlify.app/.netlify/functions/api/teacher/students?search=Aarav',
-      rawQuery: 'search=Aarav',
-      path: '/.netlify/functions/api/teacher/students',
-      httpMethod: 'GET',
-      headers: { host: 'site.netlify.app', 'x-nf-client-connection-ip': '203.0.113.5' },
-      multiValueHeaders: {},
-      queryStringParameters: null,
-      multiValueQueryStringParameters: null,
-      body: null,
-      isBase64Encoded: false,
+    // 3. Spin up Render Express app
+    const app = createApp();
+    await new Promise<void>((resolve) => {
+      httpServer = app.listen(0, '127.0.0.1', () => resolve());
     });
-    assert.equal(norm.path, '/api/teacher/students');
-    assert.equal(norm.queryStringParameters?.search, 'Aarav');
+    const addr = httpServer.address() as { port: number };
+    const apiBase = `http://127.0.0.1:${addr.port}`;
+    const netlifyOrigin = 'https://edumanage-frontend.netlify.app';
 
-    // Helper to invoke Netlify API handler without artificial requestContext
-    const callNetlify = async (opts: {
-      method: string;
-      urlPath: string;
-      rawQuery?: string;
-      cookie?: string;
-      body?: unknown;
-    }) => {
-      const headers: Record<string, string> = {
-        host: 'edumanage.netlify.app',
-        'x-forwarded-proto': 'https',
-        'x-nf-client-connection-ip': '198.51.100.10',
-      };
-      if (opts.cookie) headers.cookie = opts.cookie;
-      if (opts.body !== undefined) headers['content-type'] = 'application/json';
-
-      const res = await netlifyApiHandler(
-        {
-          rawUrl: `https://edumanage.netlify.app${opts.urlPath}${opts.rawQuery ? `?${opts.rawQuery}` : ''}`,
-          rawQuery: opts.rawQuery || '',
-          path: opts.urlPath,
-          httpMethod: opts.method,
-          headers,
-          multiValueHeaders: {},
-          queryStringParameters: null,
-          multiValueQueryStringParameters: null,
-          body: opts.body !== undefined ? JSON.stringify(opts.body) : null,
-          isBase64Encoded: false,
-        } as any,
-        {} as any
-      );
-      assert.ok(res);
-      return res;
-    };
-
-    // 4. Health check via Netlify Functions reports Turso persistent mode
-    const healthRes = await callNetlify({ method: 'GET', urlPath: '/.netlify/functions/api/health' });
-    assert.equal(healthRes.statusCode, 200);
-    const healthJson = JSON.parse(healthRes.body || '{}');
+    // 4. Health check reports Turso persistent mode
+    const healthRes = await fetch(`${apiBase}/api/health`, { headers: { Origin: netlifyOrigin } });
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('access-control-allow-origin'), netlifyOrigin);
+    const healthJson = await healthRes.json();
     assert.equal(healthJson.databaseMode, 'turso');
     assert.equal(healthJson.persistent, true);
 
-    // 5. Login sets HttpOnly + Secure cookie; authenticated filtered GET with rawQuery works
-    const loginRes = await callNetlify({
+    // 5. Cross-origin login returns Bearer token and SameSite=None; Secure cookie
+    const loginRes = await fetch(`${apiBase}/api/auth/teacher/login`, {
       method: 'POST',
-      urlPath: '/api/auth/teacher/login',
-      body: { teacherName: 'Dr. Rajesh Sharma', teacherId: 'TCH-1001', password: 'teacher123' },
+      headers: {
+        Origin: netlifyOrigin,
+        'Content-Type': 'application/json',
+        'x-forwarded-proto': 'https',
+      },
+      body: JSON.stringify({ teacherName: 'Dr. Rajesh Sharma', teacherId: 'TCH-1001', password: 'teacher123' }),
     });
-    assert.equal(loginRes.statusCode, 200);
-    const setCookies =
-      loginRes.multiValueHeaders?.['set-cookie'] ||
-      (loginRes.headers?.['set-cookie'] ? [String(loginRes.headers['set-cookie'])] : []);
-    assert.ok(setCookies.length >= 1, 'Expected Set-Cookie header from login');
-    assert.match(String(setCookies[0]), /HttpOnly/i);
-    assert.match(String(setCookies[0]), /Secure/i);
-    const cookieHeader = String(setCookies[0]).split(';')[0];
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.headers.get('access-control-allow-origin'), netlifyOrigin);
+    assert.equal(loginRes.headers.get('access-control-allow-credentials'), 'true');
+    const setCookieHeader = loginRes.headers.get('set-cookie') || '';
+    assert.match(setCookieHeader, /edumanage_session=/i);
+    assert.match(setCookieHeader, /SameSite=None/i);
+    assert.match(setCookieHeader, /Secure/i);
 
-    const studentsRes = await callNetlify({
-      method: 'GET',
-      urlPath: '/.netlify/functions/api/teacher/students',
-      rawQuery: 'search=Aarav',
-      cookie: cookieHeader,
+    const loginData = (await loginRes.json()) as { token: string; user: any };
+    assert.ok(loginData.token);
+
+    // 6. Authenticated request with Authorization: Bearer token (works even if browser blocks third-party cookies)
+    const studentsRes = await fetch(`${apiBase}/api/teacher/students?search=Aarav`, {
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+      },
     });
-    assert.equal(studentsRes.statusCode, 200);
-    const studentsJson = JSON.parse(studentsRes.body || '{}');
+    assert.equal(studentsRes.status, 200);
+    const studentsJson = await studentsRes.json();
     assert.equal(studentsJson.students.length, 1);
     assert.equal(studentsJson.students[0].full_name, 'Aarav Patel');
     const aaravId = studentsJson.students[0].id;
 
-    // 6. Binary PDF & Excel responses via serverless-http are base64-encoded with valid file signatures
-    const pdfRes = await callNetlify({
-      method: 'GET',
-      urlPath: `/.netlify/functions/api/teacher/report-cards/${aaravId}/pdf`,
-      cookie: cookieHeader,
+    // 7. Binary PDF & Excel downloads with Bearer auth + CORS headers
+    const pdfRes = await fetch(`${apiBase}/api/teacher/report-cards/${aaravId}/pdf`, {
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+      },
     });
-    assert.equal(pdfRes.statusCode, 200);
-    assert.equal(pdfRes.isBase64Encoded, true);
-    const pdfBuf = Buffer.from(pdfRes.body || '', 'base64');
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.headers.get('access-control-allow-origin'), netlifyOrigin);
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
     assert.equal(pdfBuf.subarray(0, 5).toString('utf8'), '%PDF-');
 
-    const xlsxRes = await callNetlify({
-      method: 'GET',
-      urlPath: '/.netlify/functions/api/teacher/analytics/export/excel',
-      cookie: cookieHeader,
+    const xlsxRes = await fetch(`${apiBase}/api/teacher/analytics/export/excel`, {
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+      },
     });
-    assert.equal(xlsxRes.statusCode, 200);
-    assert.equal(xlsxRes.isBase64Encoded, true);
-    const xlsxBuf = Buffer.from(xlsxRes.body || '', 'base64');
+    assert.equal(xlsxRes.status, 200);
+    const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
     assert.equal(xlsxBuf.subarray(0, 2).toString('utf8'), 'PK');
 
-    // 7. SQLite snapshot rejected cleanly in Turso mode; JSON export + restore recalculates rankings
-    const snapRes = await callNetlify({
+    // 8. SQLite snapshot rejected cleanly in Turso mode; JSON export + restore recalculates rankings
+    const snapRes = await fetch(`${apiBase}/api/teacher/backups/snapshot`, {
       method: 'POST',
-      urlPath: '/.netlify/functions/api/teacher/backups/snapshot',
-      cookie: cookieHeader,
-      body: {},
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
     });
-    assert.equal(snapRes.statusCode, 400);
+    assert.equal(snapRes.status, 400);
 
-    const exportRes = await callNetlify({
-      method: 'GET',
-      urlPath: '/.netlify/functions/api/teacher/backups/export-json',
-      cookie: cookieHeader,
+    const exportRes = await fetch(`${apiBase}/api/teacher/backups/export-json`, {
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+      },
     });
-    assert.equal(exportRes.statusCode, 200);
-    const exportedBackup = JSON.parse(exportRes.body || '{}');
+    assert.equal(exportRes.status, 200);
+    const exportedBackup = await exportRes.json();
     assert.ok(exportedBackup.tests.length >= 3);
 
-    const restoreRes = await callNetlify({
+    const restoreRes = await fetch(`${apiBase}/api/teacher/backups/restore-json`, {
       method: 'POST',
-      urlPath: '/.netlify/functions/api/teacher/backups/restore-json',
-      cookie: cookieHeader,
-      body: exportedBackup,
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(exportedBackup),
     });
-    assert.equal(restoreRes.statusCode, 200);
+    assert.equal(restoreRes.status, 200);
 
-    const rankingsAfterRestore = await callNetlify({
-      method: 'GET',
-      urlPath: '/.netlify/functions/api/teacher/rankings',
-      cookie: cookieHeader,
+    const rankingsAfterRestore = await fetch(`${apiBase}/api/teacher/rankings`, {
+      headers: {
+        Origin: netlifyOrigin,
+        Authorization: `Bearer ${loginData.token}`,
+      },
     });
-    assert.equal(rankingsAfterRestore.statusCode, 200);
-    const rankingsJson = JSON.parse(rankingsAfterRestore.body || '{}');
+    assert.equal(rankingsAfterRestore.status, 200);
+    const rankingsJson = await rankingsAfterRestore.json();
     assert.ok(rankingsJson.examSnapshot.length > 0, 'Ranking snapshots must be regenerated on JSON restore');
 
-    // 8. Logout clears cookie with matching Secure attribute
-    const logoutRes = await callNetlify({
+    // 9. Logout clears cross-origin cookie
+    const logoutRes = await fetch(`${apiBase}/api/auth/logout`, {
       method: 'POST',
-      urlPath: '/api/auth/logout',
-      cookie: cookieHeader,
+      headers: {
+        Origin: netlifyOrigin,
+        'x-forwarded-proto': 'https',
+      },
     });
-    assert.equal(logoutRes.statusCode, 200);
-    const logoutCookies =
-      logoutRes.multiValueHeaders?.['set-cookie'] ||
-      logoutRes.multiValueHeaders?.['Set-Cookie'] ||
-      (logoutRes.headers?.['set-cookie']
-        ? [String(logoutRes.headers['set-cookie'])]
-        : logoutRes.headers?.['Set-Cookie']
-        ? [String(logoutRes.headers['Set-Cookie'])]
-        : []);
-    const logoutCookieStr = String(logoutCookies[0] || '');
+    assert.equal(logoutRes.status, 200);
+    const logoutCookieStr = logoutRes.headers.get('set-cookie') || '';
     assert.match(logoutCookieStr, /edumanage_session=/i);
-    assert.match(logoutCookieStr, /Expires=Thu, 01 Jan 1970/i);
+    assert.match(logoutCookieStr, /SameSite=None/i);
     assert.match(logoutCookieStr, /Secure/i);
 
-    // 9. Scheduled WhatsApp Cron Function runs cleanly against Turso DB
-    const cronRes = await whatsappCronHandler({} as any, {} as any);
-    assert.equal((cronRes as any)?.statusCode, 200);
+    // 10. Scheduled WhatsApp check runs cleanly against Turso DB
+    const checkedTeachers = await runScheduledWhatsAppChecks();
+    assert.equal(checkedTeachers, 2);
 
-    // 10. Existing legacy table missing newer columns still migrates cleanly via ensureColumn
+    // 11. Existing legacy table missing newer columns migrates cleanly via ensureColumn
     closeDb();
     libsqlServer.rawDb.exec('DROP TABLE IF EXISTS whatsapp_logs;');
     libsqlServer.rawDb.exec(`
@@ -315,6 +284,9 @@ test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, t
     assert.ok(migratedCols.some((c) => c.name === 'attempt_count'));
     assert.ok(migratedCols.some((c) => c.name === 'template_name'));
   } finally {
+    if (httpServer) {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
     closeDb();
     await libsqlServer.close();
     process.env.NODE_ENV = prevNodeEnv;
@@ -322,10 +294,10 @@ test('Turso (@libsql/client/web) over HTTP: concurrent cold start, migrations, t
     else delete process.env.TURSO_DATABASE_URL;
     if (prevTursoToken !== undefined) process.env.TURSO_AUTH_TOKEN = prevTursoToken;
     else delete process.env.TURSO_AUTH_TOKEN;
-    if (prevNetlify !== undefined) process.env.NETLIFY = prevNetlify;
-    else delete process.env.NETLIFY;
     if (prevSeed !== undefined) process.env.SEED_DEMO_DATA = prevSeed;
     else delete process.env.SEED_DEMO_DATA;
+    if (prevCorsOrigin !== undefined) process.env.CORS_ORIGIN = prevCorsOrigin;
+    else delete process.env.CORS_ORIGIN;
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

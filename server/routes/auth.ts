@@ -33,13 +33,22 @@ const studentLoginSchema = z.object({
   password: z.string().min(4, 'Password is required'),
 });
 
-function setAuthCookie(req: any, res: any, token: string) {
+function getCookieOptions(req: any) {
   const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
-  res.cookie(COOKIE_NAME, token, {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  const host = typeof req.headers.host === 'string' ? req.headers.host : '';
+  const isCrossOrigin = Boolean(origin && host && !origin.toLowerCase().includes(host.toLowerCase()));
+  return {
     httpOnly: true,
     secure: isSecure,
-    sameSite: 'lax',
+    sameSite: (isCrossOrigin && isSecure ? 'none' : 'lax') as 'none' | 'lax',
     path: '/',
+  };
+}
+
+function setAuthCookie(req: any, res: any, token: string) {
+  res.cookie(COOKIE_NAME, token, {
+    ...getCookieOptions(req),
     maxAge: 1000 * 60 * 60 * 24 * 7,
   });
 }
@@ -224,13 +233,7 @@ router.post('/student/login', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  const isSecure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
-  res.clearCookie(COOKIE_NAME, {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie(COOKIE_NAME, getCookieOptions(req));
   res.json({ ok: true });
 });
 

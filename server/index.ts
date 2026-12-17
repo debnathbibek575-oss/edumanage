@@ -9,6 +9,49 @@ import teacherExtrasRoutes from './routes/teacherExtras.ts';
 import studentRoutes from './routes/student.ts';
 import { runAutomaticWhatsAppCheck } from './services/whatsapp.ts';
 
+function normalizeOrigin(origin: string): string {
+  return origin.trim().replace(/\/+$/, '').toLowerCase();
+}
+
+function getConfiguredCorsOrigins(): string[] {
+  const raw = [process.env.CORS_ORIGIN || '', process.env.FRONTEND_URL || '']
+    .filter(Boolean)
+    .join(',');
+  return raw
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+}
+
+export function isAllowedCorsOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  const normalized = normalizeOrigin(origin);
+
+  if (process.env.NODE_ENV !== 'production') {
+    if (
+      normalized.startsWith('http://localhost:') ||
+      normalized.startsWith('http://127.0.0.1:') ||
+      normalized === 'http://localhost' ||
+      normalized === 'http://127.0.0.1'
+    ) {
+      return true;
+    }
+  }
+
+  const allowed = getConfiguredCorsOrigins();
+  for (const pattern of allowed) {
+    if (pattern === '*') return true;
+    if (pattern === normalized) return true;
+    if (pattern.includes('*')) {
+      const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+');
+      if (new RegExp(`^${escaped}$`, 'i').test(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function runScheduledWhatsAppChecks(): Promise<number> {
   const db = await getDb();
   const teachers = await db.queryAll<{ id: number }>(
@@ -30,6 +73,30 @@ export function createApp() {
 
   app.use(express.json({ limit: '5mb' }));
   app.use(cookieParser());
+
+  // Cross-Origin Resource Sharing (allows Netlify frontend domain -> Render backend API)
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Vary', 'Origin');
+      if (isAllowedCorsOrigin(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+      } else if (req.method === 'OPTIONS') {
+        res.status(403).json({ error: 'CORS origin not allowed' });
+        return;
+      }
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   // Lightweight structured request logging (excludes health check noise if desired, never logs secrets)
   app.use((req, res, next) => {
@@ -53,7 +120,10 @@ export function createApp() {
         environment: process.env.NODE_ENV || 'development',
         database: 'connected',
         databaseMode: db.mode,
-        persistent: db.mode === 'turso' || !isServerlessRuntime(),
+        persistent:
+          db.mode === 'turso' ||
+          process.env.NODE_ENV !== 'production' ||
+          Boolean(process.env.DATABASE_PATH?.startsWith('/var/data')),
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
